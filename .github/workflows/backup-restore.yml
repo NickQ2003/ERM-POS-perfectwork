@@ -1,0 +1,15 @@
+name: Backup and restore
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  local-restore-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate shell syntax
+        run: bash -n scripts/backup-postgres.sh scripts/restore-postgres.sh scripts/test-postgres-backup-restore.sh
+      - name: Exercise backup and restore with disposable data
+        run: bash scripts/test-postgres-backup-restore.sh
