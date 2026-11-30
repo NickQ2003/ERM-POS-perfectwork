@@ -210,6 +210,7 @@ async def kardex(
     variant_id: UUID,
     location_id: UUID,
     limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     actor: User = Depends(current_user),
     session: AsyncSession = Depends(get_session),
 ) -> list[MovementView]:
@@ -225,6 +226,7 @@ async def kardex(
             # UUID is a deterministic tie-breaker only; equal timestamps do not encode
             # a causal order between movements.
             .order_by(InventoryMovement.created_at.desc(), InventoryMovement.id.desc())
+            .offset(offset)
             .limit(limit)
         )
     ).all()

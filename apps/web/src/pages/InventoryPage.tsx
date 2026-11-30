@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { useAuth } from '../auth/auth-context'
 
@@ -48,6 +48,12 @@ export function InventoryPage() {
   const [message, setMessage] = useState('')
   const [pending, setPending] = useState<MovementInput | null>(null)
   const [quantityError, setQuantityError] = useState('')
+  const [offset, setOffset] = useState(0)
+  const [hasNextPage, setHasNextPage] = useState(false)
+  const [stockLoading, setStockLoading] = useState(false)
+  const [loadedSelection, setLoadedSelection] = useState('')
+  const requestVersion = useRef(0)
+  const selectionKey = `${ownerId.trim()}|${variantId}|${locationId.trim()}`
 
   const request = useCallback(
     <T,>(path: string, init: RequestInit = {}) => authenticatedRequest<T>(path, init),
@@ -118,21 +124,44 @@ export function InventoryPage() {
     })
   }
 
-  async function loadStock() {
+  function clearStockResults() {
+    requestVersion.current += 1
+    setAvailability(null)
+    setMovements([])
+    setOffset(0)
+    setHasNextPage(false)
+    setLoadedSelection('')
+    setStockLoading(false)
+  }
+
+  async function loadStock(pageOffset = 0) {
+    const version = ++requestVersion.current
+    const requestedSelection = selectionKey
     setError('')
-    setLoading(true)
+    setStockLoading(true)
     try {
       const query = params().toString()
       const [stock, rows] = await Promise.all([
         request<Availability>(`/inventory/availability?${query}`),
-        request<Movement[]>(`/inventory/kardex?${query}&limit=100`),
+        request<Movement[]>(`/inventory/kardex?${query}&offset=${pageOffset}&limit=100`),
       ])
+      if (version !== requestVersion.current || requestedSelection !== selectionKey) return
       setAvailability(stock)
       setMovements(rows)
+      setOffset(pageOffset)
+      setHasNextPage(rows.length === 100)
+      setLoadedSelection(requestedSelection)
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'No se pudo consultar el inventario.')
+      if (version === requestVersion.current) {
+        setAvailability(null)
+        setMovements([])
+        setOffset(0)
+        setHasNextPage(false)
+        setLoadedSelection('')
+        setError(reason instanceof Error ? reason.message : 'No se pudo consultar el inventario.')
+      }
     } finally {
-      setLoading(false)
+      if (version === requestVersion.current) setStockLoading(false)
     }
   }
 
@@ -203,7 +232,14 @@ export function InventoryPage() {
         <div className="identity-form">
           <label>
             Propietario
-            <select value={ownerId} onChange={(event) => setOwnerId(event.target.value)} required>
+            <select
+              value={ownerId}
+              onChange={(event) => {
+                clearStockResults()
+                setOwnerId(event.target.value)
+              }}
+              required
+            >
               <option value="" disabled={!loading && owners.length === 0}>
                 {loading
                   ? 'Cargando propietarios…'
@@ -222,7 +258,10 @@ export function InventoryPage() {
             Ubicación
             <select
               value={locationId}
-              onChange={(event) => setLocationId(event.target.value)}
+              onChange={(event) => {
+                clearStockResults()
+                setLocationId(event.target.value)
+              }}
               required
             >
               <option value="" disabled={!loading && locations.length === 0}>
@@ -244,6 +283,7 @@ export function InventoryPage() {
             <select
               value={productId}
               onChange={(event) => {
+                clearStockResults()
                 setProductId(event.target.value)
                 setVariants([])
                 setVariantId('')
@@ -261,7 +301,10 @@ export function InventoryPage() {
             Variante
             <select
               value={variantId}
-              onChange={(event) => setVariantId(event.target.value)}
+              onChange={(event) => {
+                clearStockResults()
+                setVariantId(event.target.value)
+              }}
               disabled={!productId}
             >
               <option value="">Seleccionar…</option>
@@ -281,12 +324,13 @@ export function InventoryPage() {
             Consultar stock
           </button>
         </div>
-        {loading ? (
+        {stockLoading ? (
           <p role="status" aria-busy="true">
             Cargando inventario…
           </p>
         ) : (
-          availability && (
+          availability &&
+          loadedSelection === selectionKey && (
             <dl className="inventory-values">
               <div>
                 <dt>Físico</dt>
@@ -303,7 +347,7 @@ export function InventoryPage() {
             </dl>
           )
         )}
-        {availability && (
+        {availability && loadedSelection === selectionKey && (
           <>
             <h3>Kardex reciente</h3>
             {movements.length === 0 ? (
@@ -323,8 +367,17 @@ export function InventoryPage() {
                   <tbody>
                     {movements.map((row) => (
                       <tr key={row.id}>
-                        <td>{row.created_at}</td>
-                        <td>{row.movement_type}</td>
+                        <td>
+                          {new Intl.DateTimeFormat('es', {
+                            dateStyle: 'medium',
+                            timeStyle: 'short',
+                          }).format(new Date(row.created_at))}
+                        </td>
+                        <td>
+                          {{ receipt: 'Recepción', issue: 'Salida', adjustment: 'Ajuste' }[
+                            row.movement_type
+                          ] ?? row.movement_type}
+                        </td>
                         <td>{row.quantity}</td>
                         <td>{row.balance_after}</td>
                         <td>{row.reason}</td>
@@ -334,6 +387,22 @@ export function InventoryPage() {
                 </table>
               </div>
             )}
+            <div className="identity-actions" aria-label="Paginación del kardex">
+              <button
+                type="button"
+                disabled={offset === 0 || stockLoading}
+                onClick={() => void loadStock(Math.max(0, offset - 100))}
+              >
+                Anterior
+              </button>
+              <button
+                type="button"
+                disabled={!hasNextPage || stockLoading}
+                onClick={() => void loadStock(offset + 100)}
+              >
+                Siguiente
+              </button>
+            </div>
           </>
         )}
       </section>

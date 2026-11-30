@@ -46,7 +46,10 @@ function renderPage() {
 const products = { data: [{ id: 'product-1', name: 'Camisa' }] }
 const variants = { data: [{ id: 'variant-1', sku: 'SKU-1', name: 'Azul' }] }
 const owners = [{ id: 'party-1', display_name: 'Persona natural' }]
-const locations = [{ id: 'location-1', name: 'Almacén central' }]
+const locations = [
+  { id: 'location-1', name: 'Almacén central' },
+  { id: 'location-2', name: 'Almacén secundario' },
+]
 
 describe('InventoryPage', () => {
   beforeEach(() => vi.restoreAllMocks())
@@ -80,6 +83,166 @@ describe('InventoryPage', () => {
         headers: expect.objectContaining({ Authorization: 'Bearer memory-token' }),
       }),
     )
+  })
+
+  it('pagina el kardex con offset y borra los resultados al cambiar filtros', async () => {
+    const user = userEvent.setup()
+    const calls: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.includes('/inventory/owners?')) return Response.json(owners)
+      if (url.includes('/inventory/locations?')) return Response.json(locations)
+      if (url.includes('/catalog/products?')) return Response.json(products)
+      if (url.includes('/variants?')) return Response.json(variants)
+      if (url.includes('/inventory/availability'))
+        return Response.json({ physical: '8', reserved: null, available: null })
+      if (url.includes('/inventory/kardex')) {
+        calls.push(url)
+        const offset = Number(new URL(url, 'http://localhost').searchParams.get('offset'))
+        return Response.json(
+          Array.from({ length: offset === 0 ? 100 : 1 }, (_, index) => ({
+            id: `movement-${offset + index}`,
+            movement_type: 'receipt',
+            quantity: '1',
+            balance_after: '8',
+            reason: `Movimiento ${offset + index}`,
+            created_at: '2026-11-30T12:00:00Z',
+          })),
+        )
+      }
+      throw new Error(`Unexpected ${url}`)
+    })
+    renderPage()
+    await user.selectOptions(await screen.findByLabelText('Propietario'), 'party-1')
+    await user.selectOptions(screen.getByLabelText('Ubicación'), 'location-1')
+    await user.selectOptions(screen.getByLabelText('Producto'), 'product-1')
+    await user.selectOptions(await screen.findByLabelText('Variante'), 'variant-1')
+    await user.click(screen.getByRole('button', { name: 'Consultar stock' }))
+
+    expect(await screen.findByText('Movimiento 0')).toBeInTheDocument()
+    expect(calls[0]).toContain('offset=0')
+    expect(screen.getAllByText('30 nov 2026, 12:00')).toHaveLength(100)
+    expect(screen.getByRole('button', { name: 'Siguiente' })).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: 'Siguiente' }))
+    expect(await screen.findByText('Movimiento 100')).toBeInTheDocument()
+    expect(calls[1]).toContain('offset=100')
+    expect(screen.getByRole('button', { name: 'Anterior' })).toBeEnabled()
+    await user.selectOptions(screen.getByLabelText('Ubicación'), 'location-2')
+    expect(screen.queryByText('Movimiento 100')).not.toBeInTheDocument()
+  })
+
+  it('ignora una respuesta tardía de la selección anterior y finaliza la carga', async () => {
+    const user = userEvent.setup()
+    let finishOldKardex!: (response: Response) => void
+    let oldKardexStarted!: () => void
+    const oldStarted = new Promise<void>((resolve) => {
+      oldKardexStarted = resolve
+    })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.includes('/inventory/owners?')) return Response.json(owners)
+      if (url.includes('/inventory/locations?')) return Response.json(locations)
+      if (url.includes('/catalog/products?')) return Response.json(products)
+      if (url.includes('/variants?')) return Response.json(variants)
+      if (url.includes('/inventory/availability'))
+        return Response.json({
+          physical: url.includes('location-1') ? '11' : '22',
+          reserved: null,
+          available: null,
+        })
+      if (url.includes('/inventory/kardex')) {
+        if (url.includes('location-1')) {
+          oldKardexStarted()
+          return new Promise<Response>((resolve) => {
+            finishOldKardex = resolve
+          })
+        }
+        return Response.json([
+          {
+            id: 'new-movement',
+            movement_type: 'receipt',
+            quantity: '1',
+            balance_after: '22',
+            reason: 'Selección nueva',
+            created_at: '2026-11-30T12:00:00Z',
+          },
+        ])
+      }
+      throw new Error(`Unexpected ${url}`)
+    })
+    renderPage()
+    await user.selectOptions(await screen.findByLabelText('Propietario'), 'party-1')
+    await user.selectOptions(screen.getByLabelText('Ubicación'), 'location-1')
+    await user.selectOptions(screen.getByLabelText('Producto'), 'product-1')
+    await user.selectOptions(await screen.findByLabelText('Variante'), 'variant-1')
+    await user.click(screen.getByRole('button', { name: 'Consultar stock' }))
+    await oldStarted
+    expect(screen.getByText('Cargando inventario…')).toHaveAttribute('aria-busy', 'true')
+
+    await user.selectOptions(screen.getByLabelText('Ubicación'), 'location-2')
+    await user.click(screen.getByRole('button', { name: 'Consultar stock' }))
+    expect(await screen.findByText('Selección nueva')).toBeInTheDocument()
+    expect(screen.getAllByText('22')).toHaveLength(2)
+
+    finishOldKardex(
+      Response.json([
+        {
+          id: 'old-movement',
+          movement_type: 'receipt',
+          quantity: '1',
+          balance_after: '11',
+          reason: 'Selección anterior',
+          created_at: '2026-11-30T12:00:00Z',
+        },
+      ]),
+    )
+    await waitFor(() => expect(screen.queryByText('Cargando inventario…')).not.toBeInTheDocument())
+    expect(screen.getByText('Selección nueva')).toBeInTheDocument()
+    expect(screen.queryByText('Selección anterior')).not.toBeInTheDocument()
+    expect(screen.getAllByText('22')).toHaveLength(2)
+    expect(screen.queryByText('11')).not.toBeInTheDocument()
+  })
+
+  it('limpia resultados si falla la carga de la página siguiente y termina la carga', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.includes('/inventory/owners?')) return Response.json(owners)
+      if (url.includes('/inventory/locations?')) return Response.json(locations)
+      if (url.includes('/catalog/products?')) return Response.json(products)
+      if (url.includes('/variants?')) return Response.json(variants)
+      if (url.includes('/inventory/availability'))
+        return Response.json({ physical: '8', reserved: null, available: null })
+      if (url.includes('/inventory/kardex')) {
+        const offset = new URL(url, 'http://localhost').searchParams.get('offset')
+        return offset === '100'
+          ? new Response('{}', { status: 503 })
+          : Response.json(
+              Array.from({ length: 100 }, (_, index) => ({
+                id: `movement-${index}`,
+                movement_type: 'receipt',
+                quantity: '1',
+                balance_after: '8',
+                reason: `Página inicial ${index}`,
+                created_at: '2026-11-30T12:00:00Z',
+              })),
+            )
+      }
+      throw new Error(`Unexpected ${url}`)
+    })
+    renderPage()
+    await user.selectOptions(await screen.findByLabelText('Propietario'), 'party-1')
+    await user.selectOptions(screen.getByLabelText('Ubicación'), 'location-1')
+    await user.selectOptions(screen.getByLabelText('Producto'), 'product-1')
+    await user.selectOptions(await screen.findByLabelText('Variante'), 'variant-1')
+    await user.click(screen.getByRole('button', { name: 'Consultar stock' }))
+    expect(await screen.findByText('Página inicial 0')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Siguiente' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('(503)')
+    expect(screen.queryByText('Página inicial 0')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('Cargando inventario…')).not.toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: 'Anterior' })).not.toBeInTheDocument()
   })
 
   it('crea un UUID de idempotencia y lo conserva en el reintento', async () => {
