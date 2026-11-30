@@ -71,3 +71,12 @@ Esta actualización solo registra evidencia y sus límites. No altera restriccio
 - El corte reporta 127 pruebas backend y 81 frontend aprobadas, no verificadas aquí. No hubo prueba en navegador real y no consta ejecución de CI en GitHub. Las limitaciones reportadas de backups locales permanecen: no acreditan copia externa, cifrado, aptitud productiva, RPO/RTO ni recuperación ante desastre.
 
 Esta evidencia no añade ni modifica decisiones aprobadas, restricciones o bloqueos; siguen vigentes C-01–C-06 y B-01–B-07.
+
+## Actualización de evidencia reportada (2026-11-30; commits c9a1094, 9a3493d y 969b173)
+
+- `c9a1094`: paginación del kardex y prevención de resultados obsoletos; se añadieron pruebas backend y frontend.
+- `9a3493d`: pruebas API adicionales de conflictos y carreras de idempotencia.
+- `969b173`: edición segura de cantidades de artículos en pedidos borrador; incluye la migración `0016_repeatable_operation_audit` y pruebas de auditoría.
+- Se reportan 141 pruebas backend y 87 frontend aprobadas; no se verificaron independientemente en este corte.
+- En la prueba E2E de API por nginx se reportan llamadas correctas para replay/conflict y auditoría sin cambios de inventario/caja. El script falló su aserción textual por comparar `5` con `5.000000`; no declarar el script E2E verde.
+- CI en GitHub y navegador real siguen sin verificarse. Esta actualización es evidencia reportada, no una decisión aprobada, y no altera restricciones ni pendientes: C-01–C-06 y B-01–B-07 permanecen vigentes.

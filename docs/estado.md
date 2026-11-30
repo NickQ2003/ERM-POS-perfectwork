@@ -3,7 +3,7 @@
 **Corte documental:** 2026-11-30.
 
 **Estado:** fundación y flujos experimentales presentes; no listos para producción.
-**Evidencia:** el corte actual reporta 127 pruebas backend y 81 frontend aprobadas. También reporta endurecimiento de autenticación y sesiones, guard de base de datos de pruebas, validación same-origin y smoke aislado con Compose que recorrió readiness `200→503→200`. Son evidencias reportadas, no una ejecución verificada aquí; no hubo prueba en navegador real y la ejecución de CI en GitHub no está confirmada.
+**Evidencia:** el corte actual reporta 141 pruebas backend y 87 frontend aprobadas. También reporta endurecimiento previo y cambios recientes, incluida la migración `0016`. Son evidencias reportadas, no una ejecución verificada aquí; no hubo prueba en navegador real y la ejecución de CI en GitHub no está confirmada.
 
 ## Fundación visible en código (no equivale a MVP funcional)
 
@@ -53,6 +53,15 @@ Pendientes explícitos: reservas, pagos, RBAC contextual completo, definición d
 - Se añadió un workflow de CI, pero no se ha confirmado su ejecución en GitHub. No inferir que CI haya pasado.
 
 Se conservan los reportes anteriores como historial; las evidencias anteriores y esta actualización son reportadas, no verificadas independientemente sobre el árbol actual. Siguen vigentes los bloqueos y pendientes anteriores.
+
+## Actualización de evidencia reportada (2026-11-30; commits c9a1094, 9a3493d y 969b173)
+
+- `c9a1094` añade paginación del kardex y prevención de resultados obsoletos, con pruebas backend y frontend.
+- `9a3493d` añade cobertura de pruebas API para conflictos y carreras de idempotencia.
+- `969b173` permite editar cantidades de artículos en pedidos borrador de forma segura, e incorpora la migración `0016_repeatable_operation_audit` y pruebas de auditoría.
+- Se reportan 141 pruebas backend y 87 frontend aprobadas. No fueron ejecutadas ni verificadas independientemente en este corte.
+- Se reporta prueba E2E de API por nginx: las llamadas de replay/conflict resultaron correctas y la auditoría mostró sin cambios en inventario/caja. La aserción textual del script falló al comparar `5` con `5.000000`; por tanto, **no declarar el script E2E verde**.
+- CI en GitHub y navegador real siguen sin verificarse. Se mantienen los bloqueos y pendientes anteriores; esta evidencia no implica aprobación operacional.
 
 ## Actualización de evidencia reportada (2026-11-30; corte más reciente)
 
