@@ -1,0 +1,395 @@
+import { useCallback, useEffect, useState } from 'react'
+
+import { useAuth } from '../auth/auth-context'
+
+type Product = { id: string; name: string }
+type Variant = { id: string; sku: string; name: string }
+type Owner = { id: string; display_name: string }
+type Location = { id: string; name: string }
+type Page<T> = { data: T[] }
+type Availability = {
+  physical: string
+  reserved: string | null
+  available: string | null
+}
+type Movement = {
+  id: string
+  movement_type: string
+  quantity: string
+  balance_after: string
+  reason: string
+  created_at: string
+}
+type MovementInput = {
+  owner_party_id: string
+  variant_id: string
+  location_id: string
+  movement_type: 'receipt' | 'issue' | 'adjustment'
+  quantity: string
+  reason: string
+  idempotency_key: string
+}
+
+export function InventoryPage() {
+  const { request: authenticatedRequest } = useAuth()
+  const [products, setProducts] = useState<Product[]>([])
+  const [variants, setVariants] = useState<Variant[]>([])
+  const [owners, setOwners] = useState<Owner[]>([])
+  const [locations, setLocations] = useState<Location[]>([])
+  const [productId, setProductId] = useState('')
+  const [variantId, setVariantId] = useState('')
+  const [ownerId, setOwnerId] = useState('')
+  const [locationId, setLocationId] = useState('')
+  const [availability, setAvailability] = useState<Availability | null>(null)
+  const [movements, setMovements] = useState<Movement[]>([])
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const [pending, setPending] = useState<MovementInput | null>(null)
+  const [quantityError, setQuantityError] = useState('')
+
+  const request = useCallback(
+    <T,>(path: string, init: RequestInit = {}) => authenticatedRequest<T>(path, init),
+    [authenticatedRequest],
+  )
+
+  useEffect(() => {
+    let active = true
+    async function loadReferences<T>(path: string, setItems: (items: T[]) => void) {
+      const pageSize = 100
+      const items: T[] = []
+      for (let offset = 0; ; offset += pageSize) {
+        const page = await request<T[]>(`${path}?limit=${pageSize}&offset=${offset}`)
+        items.push(...page)
+        if (page.length < pageSize) break
+      }
+      if (active) setItems(items)
+    }
+    void Promise.all([
+      loadReferences('/inventory/owners', setOwners),
+      loadReferences('/inventory/locations', setLocations),
+      request<Page<Product>>('/catalog/products?page=1&page_size=100').then((result) => {
+        if (active) setProducts(result.data)
+      }),
+    ])
+      .catch((reason) => {
+        if (active)
+          setError(
+            reason instanceof Error
+              ? reason.message
+              : 'No se pudieron cargar las referencias de inventario.',
+          )
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [request])
+
+  useEffect(() => {
+    let active = true
+    if (!productId)
+      return () => {
+        active = false
+      }
+    void request<Page<Variant>>(`/catalog/products/${productId}/variants?page=1&page_size=100`)
+      .then((result) => {
+        if (active) setVariants(result.data)
+      })
+      .catch((reason) => {
+        if (active)
+          setError(
+            reason instanceof Error ? reason.message : 'No se pudieron cargar las variantes.',
+          )
+      })
+    return () => {
+      active = false
+    }
+  }, [productId, request])
+
+  function params() {
+    return new URLSearchParams({
+      owner_party_id: ownerId.trim(),
+      variant_id: variantId,
+      location_id: locationId.trim(),
+    })
+  }
+
+  async function loadStock() {
+    setError('')
+    setLoading(true)
+    try {
+      const query = params().toString()
+      const [stock, rows] = await Promise.all([
+        request<Availability>(`/inventory/availability?${query}`),
+        request<Movement[]>(`/inventory/kardex?${query}&limit=100`),
+      ])
+      setAvailability(stock)
+      setMovements(rows)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'No se pudo consultar el inventario.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function sendMovement(input: MovementInput) {
+    setBusy(true)
+    setError('')
+    try {
+      await request('/inventory/movements', { method: 'POST', body: JSON.stringify(input) })
+      setPending(null)
+      setMessage('Movimiento registrado.')
+      await loadStock()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'No se pudo registrar el movimiento.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function submitMovement(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const data = new FormData(event.currentTarget)
+    const type = String(data.get('movement_type')) as MovementInput['movement_type']
+    const rawQuantity = String(data.get('quantity'))
+    if (
+      !/^[+-]?\d+(?:\.\d{1,6})?$/.test(rawQuantity) ||
+      /^[-+]?0+(?:\.0+)?$/.test(rawQuantity) ||
+      (type === 'receipt' && rawQuantity.startsWith('-'))
+    ) {
+      setQuantityError('Ingresa una cantidad distinta de cero, con máximo 6 decimales.')
+      return
+    }
+    setQuantityError('')
+    const quantity =
+      type === 'issue' ? `-${rawQuantity.replace(/^-/, '')}` : rawQuantity.replace(/^\+/, '')
+    const input: MovementInput = {
+      owner_party_id: ownerId.trim(),
+      variant_id: variantId,
+      location_id: locationId.trim(),
+      movement_type: type,
+      quantity,
+      reason: String(data.get('reason')).trim(),
+      idempotency_key: crypto.randomUUID(),
+    }
+    setPending(input)
+    setMessage('')
+    void sendMovement(input)
+  }
+
+  return (
+    <div className="page">
+      <header className="page-header">
+        <p className="eyebrow">Operación</p>
+        <h1>Inventario</h1>
+        <p className="lead">Consulta existencias físicas y registra movimientos auditables.</p>
+      </header>
+      {error && (
+        <div className="notice notice--error" role="alert">
+          {error}
+        </div>
+      )}
+      {message && (
+        <p className="notice" role="status">
+          {message}
+        </p>
+      )}
+      <section className="panel" aria-labelledby="stock-heading">
+        <h2 id="stock-heading">Existencias y kardex</h2>
+        <div className="identity-form">
+          <label>
+            Propietario
+            <select value={ownerId} onChange={(event) => setOwnerId(event.target.value)} required>
+              <option value="" disabled={!loading && owners.length === 0}>
+                {loading
+                  ? 'Cargando propietarios…'
+                  : owners.length
+                    ? 'Seleccionar…'
+                    : 'No hay propietarios disponibles'}
+              </option>
+              {owners.map((owner) => (
+                <option key={owner.id} value={owner.id}>
+                  {owner.display_name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Ubicación
+            <select
+              value={locationId}
+              onChange={(event) => setLocationId(event.target.value)}
+              required
+            >
+              <option value="" disabled={!loading && locations.length === 0}>
+                {loading
+                  ? 'Cargando ubicaciones…'
+                  : locations.length
+                    ? 'Seleccionar…'
+                    : 'No hay ubicaciones disponibles'}
+              </option>
+              {locations.map((location) => (
+                <option key={location.id} value={location.id}>
+                  {location.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Producto
+            <select
+              value={productId}
+              onChange={(event) => {
+                setProductId(event.target.value)
+                setVariants([])
+                setVariantId('')
+              }}
+            >
+              <option value="">Seleccionar…</option>
+              {products.map((product) => (
+                <option key={product.id} value={product.id}>
+                  {product.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Variante
+            <select
+              value={variantId}
+              onChange={(event) => setVariantId(event.target.value)}
+              disabled={!productId}
+            >
+              <option value="">Seleccionar…</option>
+              {variants.map((variant) => (
+                <option key={variant.id} value={variant.id}>
+                  {variant.sku} — {variant.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            className="button button--primary"
+            type="button"
+            disabled={!ownerId.trim() || !locationId.trim() || !variantId || loading}
+            onClick={() => void loadStock()}
+          >
+            Consultar stock
+          </button>
+        </div>
+        {loading ? (
+          <p role="status" aria-busy="true">
+            Cargando inventario…
+          </p>
+        ) : (
+          availability && (
+            <dl className="inventory-values">
+              <div>
+                <dt>Físico</dt>
+                <dd>{availability.physical}</dd>
+              </div>
+              <div>
+                <dt>Reservado</dt>
+                <dd>{availability.reserved ?? 'Desconocido (no disponible)'}</dd>
+              </div>
+              <div>
+                <dt>Disponible</dt>
+                <dd>{availability.available ?? 'Desconocido (no disponible)'}</dd>
+              </div>
+            </dl>
+          )
+        )}
+        {availability && (
+          <>
+            <h3>Kardex reciente</h3>
+            {movements.length === 0 ? (
+              <p>No hay movimientos registrados.</p>
+            ) : (
+              <div className="table-wrap">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Fecha</th>
+                      <th scope="col">Tipo</th>
+                      <th scope="col">Cantidad</th>
+                      <th scope="col">Saldo físico</th>
+                      <th scope="col">Motivo</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {movements.map((row) => (
+                      <tr key={row.id}>
+                        <td>{row.created_at}</td>
+                        <td>{row.movement_type}</td>
+                        <td>{row.quantity}</td>
+                        <td>{row.balance_after}</td>
+                        <td>{row.reason}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
+        )}
+      </section>
+      <section className="panel" aria-labelledby="movement-heading">
+        <h2 id="movement-heading">Registrar movimiento</h2>
+        <p className="meta">
+          El propietario debe ser una persona natural. Recepción suma, salida resta; ajuste acepta
+          signo explícito.
+        </p>
+        <form className="identity-form" onSubmit={submitMovement}>
+          <label>
+            Tipo
+            <select name="movement_type">
+              <option value="receipt">Recepción</option>
+              <option value="issue">Salida</option>
+              <option value="adjustment">Ajuste</option>
+            </select>
+          </label>
+          <label>
+            Cantidad (no cero)
+            <input
+              name="quantity"
+              type="number"
+              step="0.000001"
+              required
+              aria-invalid={Boolean(quantityError)}
+              aria-describedby={quantityError ? 'movement-quantity-error' : undefined}
+              onChange={() => quantityError && setQuantityError('')}
+            />
+          </label>
+          {quantityError && (
+            <p id="movement-quantity-error" className="notice notice--error">
+              {quantityError}
+            </p>
+          )}
+          <label>
+            Motivo
+            <input name="reason" maxLength={500} required />
+          </label>
+          <button
+            className="button button--primary"
+            type="submit"
+            disabled={busy || !ownerId.trim() || !locationId.trim() || !variantId}
+          >
+            Registrar
+          </button>
+        </form>
+        {pending && !busy && (
+          <div className="identity-actions" role="group" aria-label="Reintentar movimiento">
+            <span>El envío falló. Reintentar conservará la misma clave de idempotencia.</span>
+            <button type="button" disabled={busy} onClick={() => void sendMovement(pending)}>
+              Reintentar
+            </button>
+          </div>
+        )}
+      </section>
+    </div>
+  )
+}

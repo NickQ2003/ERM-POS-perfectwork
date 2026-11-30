@@ -1,0 +1,417 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+
+import { useAuth } from '../auth/auth-context'
+
+type Company = { id: string; name: string }
+type Product = { id: string; name: string; is_active: boolean }
+type Variant = { id: string; sku: string; name: string; is_active: boolean }
+type OrderItem = { id: string; variant_id: string; quantity: string }
+type Order = {
+  id: string
+  company_id: string
+  channel: string
+  status: string
+  created_by: string
+  created_at: string
+  items: OrderItem[]
+}
+type Line = { variant_id: string; quantity: string }
+type Channel = 'pos' | 'perfectwork_web' | 'supercupos_web'
+
+const channels: Channel[] = ['pos', 'perfectwork_web', 'supercupos_web']
+
+export function DraftOrdersPage() {
+  const { request: authenticatedRequest } = useAuth()
+  const [companies, setCompanies] = useState<Company[]>([])
+  const [products, setProducts] = useState<Product[]>([])
+  const [variants, setVariants] = useState<Variant[]>([])
+  const [orders, setOrders] = useState<Order[]>([])
+  const [createdFrom, setCreatedFrom] = useState('')
+  const [createdTo, setCreatedTo] = useState('')
+  const [offset, setOffset] = useState(0)
+  const [hasNextPage, setHasNextPage] = useState(false)
+  const [companyId, setCompanyId] = useState('')
+  const [channel, setChannel] = useState<Channel>('pos')
+  const [productId, setProductId] = useState('')
+  const [lines, setLines] = useState<Line[]>([{ variant_id: '', quantity: '1' }])
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const [lineErrors, setLineErrors] = useState<Record<string, string>>({})
+  const pendingCreate = useRef<{ body: string; key: string } | null>(null)
+  const createInFlight = useRef(false)
+
+  const request = useCallback(
+    <T,>(path: string, init: RequestInit = {}) => authenticatedRequest<T>(path, init),
+    [authenticatedRequest],
+  )
+
+  const loadOrders = useCallback(
+    async (id = companyId, pageOffset = offset) => {
+      if (!id) {
+        setOrders([])
+        return
+      }
+      setLoading(true)
+      try {
+        const params = new URLSearchParams({
+          company_id: id,
+          status: 'draft',
+          limit: '50',
+          offset: String(pageOffset),
+        })
+        if (createdFrom) params.set('created_from', `${createdFrom}T00:00:00.000Z`)
+        if (createdTo) params.set('created_to', `${createdTo}T23:59:59.999Z`)
+        const result = await request<Order[]>(`/orders?${params}`)
+        setOrders(result)
+        setHasNextPage(result.length === 50)
+        setError('')
+      } catch (reason) {
+        setError(reason instanceof Error ? reason.message : 'No se pudieron cargar los borradores.')
+      } finally {
+        setLoading(false)
+      }
+    },
+    [companyId, createdFrom, createdTo, offset, request],
+  )
+
+  useEffect(() => {
+    if (!companyId) return
+    const timer = window.setTimeout(() => void loadOrders(companyId, offset), 0)
+    return () => window.clearTimeout(timer)
+  }, [companyId, createdFrom, createdTo, offset, loadOrders])
+
+  useEffect(() => {
+    let active = true
+    void Promise.all([
+      request<Company[]>('/companies'),
+      request<{ data: Product[] }>('/catalog/products?page=1&page_size=100'),
+    ])
+      .then(([companyList, productPage]) => {
+        if (active) {
+          setCompanies(companyList)
+          setProducts(productPage.data.filter((product) => product.is_active))
+        }
+      })
+      .catch((reason: unknown) => {
+        if (active)
+          setError(reason instanceof Error ? reason.message : 'No se pudieron cargar las opciones.')
+      })
+    return () => {
+      active = false
+    }
+  }, [request])
+
+  useEffect(() => {
+    let active = true
+    if (productId) {
+      void request<{ data: Variant[] }>(
+        `/catalog/products/${productId}/variants?page=1&page_size=100`,
+      )
+        .then((result) => {
+          if (active) setVariants(result.data.filter((variant) => variant.is_active))
+        })
+        .catch((reason: unknown) => {
+          if (active)
+            setError(reason instanceof Error ? reason.message : 'No se pudieron cargar variantes.')
+        })
+    }
+    return () => {
+      active = false
+    }
+  }, [productId, request])
+
+  async function createDraft(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!companyId || createInFlight.current) return
+    const errors: Record<string, string> = {}
+    lines.forEach((line, index) => {
+      if (!line.variant_id) errors[`variant-${index}`] = 'Selecciona una variante.'
+      if (!/^(?:\d+)(?:\.\d{1,6})?$/.test(line.quantity) || /^0+(?:\.0+)?$/.test(line.quantity))
+        errors[`quantity-${index}`] =
+          'Ingresa una cantidad decimal mayor que cero (máximo 6 decimales).'
+    })
+    if (Object.keys(errors).length) {
+      setLineErrors(errors)
+      setError(
+        'Selecciona una variante y una cantidad decimal mayor que cero (máximo 6 decimales) en cada línea.',
+      )
+      return
+    }
+    setLineErrors({})
+    setError('')
+    const body = JSON.stringify({
+      company_id: companyId,
+      channel,
+      items: lines.map((line) => ({ variant_id: line.variant_id, quantity: line.quantity })),
+    })
+    if (pendingCreate.current?.body !== body) {
+      pendingCreate.current = { body, key: crypto.randomUUID() }
+    }
+    const idempotencyKey = pendingCreate.current.key
+    createInFlight.current = true
+    setCreating(true)
+    try {
+      const order = await request<Order>('/orders', {
+        method: 'POST',
+        body,
+        headers: { 'Idempotency-Key': idempotencyKey },
+      })
+      pendingCreate.current = null
+      setMessage(`Borrador creado: ${order.id}`)
+      setLines([{ variant_id: '', quantity: '1' }])
+      await loadOrders(companyId)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'No se pudo crear el borrador.')
+    } finally {
+      createInFlight.current = false
+      setCreating(false)
+    }
+  }
+
+  return (
+    <div className="page">
+      <header className="page-header">
+        <p className="eyebrow">Pedidos</p>
+        <h1>Borradores de pedidos</h1>
+        <p className="lead">
+          Los borradores no son ventas: no confirman una venta, no cobran ni mueven inventario.
+        </p>
+      </header>
+      <p className="notice" role="note">
+        Este flujo solo crea y consulta pedidos en estado borrador. No existe aquí una acción de
+        confirmar, cobrar o descontar existencias.
+      </p>
+      {error && (
+        <p className="notice notice--error" role="alert">
+          {error}
+        </p>
+      )}
+      {message && (
+        <p className="notice" role="status">
+          {message}
+        </p>
+      )}
+      <section className="panel" aria-labelledby="create-draft-heading">
+        <h2 id="create-draft-heading">Crear borrador</h2>
+        <form className="identity-form" onSubmit={createDraft}>
+          <label>
+            Empresa
+            <select
+              required
+              value={companyId}
+              onChange={(event) => {
+                setCompanyId(event.target.value)
+                setOffset(0)
+              }}
+            >
+              <option value="">Seleccionar empresa…</option>
+              {companies.map((company) => (
+                <option key={company.id} value={company.id}>
+                  {company.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Canal
+            <select value={channel} onChange={(event) => setChannel(event.target.value as Channel)}>
+              {channels.map((value) => (
+                <option key={value} value={value}>
+                  {value}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Producto
+            <select
+              value={productId}
+              onChange={(event) => {
+                setProductId(event.target.value)
+                setVariants([])
+                setLines((current) => current.map((line) => ({ ...line, variant_id: '' })))
+              }}
+            >
+              <option value="">Seleccionar producto…</option>
+              {products.map((product) => (
+                <option key={product.id} value={product.id}>
+                  {product.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {lines.map((line, index) => (
+            <fieldset className="identity-actions" key={index}>
+              <legend>Artículo {index + 1}</legend>
+              <label>
+                Variante
+                <select
+                  required
+                  value={line.variant_id}
+                  aria-invalid={Boolean(lineErrors[`variant-${index}`])}
+                  aria-describedby={
+                    lineErrors[`variant-${index}`] ? `variant-error-${index}` : undefined
+                  }
+                  onChange={(event) =>
+                    setLines((current) =>
+                      current.map((item, itemIndex) =>
+                        itemIndex === index ? { ...item, variant_id: event.target.value } : item,
+                      ),
+                    )
+                  }
+                >
+                  <option value="">Seleccionar variante…</option>
+                  {variants.map((variant) => (
+                    <option key={variant.id} value={variant.id}>
+                      {variant.sku} — {variant.name}
+                    </option>
+                  ))}
+                </select>
+                {lineErrors[`variant-${index}`] && (
+                  <p id={`variant-error-${index}`} className="notice notice--error">
+                    {lineErrors[`variant-${index}`]}
+                  </p>
+                )}
+              </label>
+              <label>
+                Cantidad (decimal)
+                <input
+                  required
+                  inputMode="decimal"
+                  value={line.quantity}
+                  aria-invalid={Boolean(lineErrors[`quantity-${index}`])}
+                  aria-describedby={
+                    lineErrors[`quantity-${index}`] ? `quantity-error-${index}` : 'quantity-help'
+                  }
+                  onChange={(event) =>
+                    setLines((current) =>
+                      current.map((item, itemIndex) =>
+                        itemIndex === index ? { ...item, quantity: event.target.value } : item,
+                      ),
+                    )
+                  }
+                />
+                {lineErrors[`quantity-${index}`] && (
+                  <p id={`quantity-error-${index}`} className="notice notice--error">
+                    {lineErrors[`quantity-${index}`]}
+                  </p>
+                )}
+              </label>
+              {lines.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLines((current) => current.filter((_, itemIndex) => itemIndex !== index))
+                  }
+                >
+                  Quitar artículo {index + 1}
+                </button>
+              )}
+            </fieldset>
+          ))}
+          <p id="quantity-help" className="meta">
+            La cantidad se envía como texto decimal, sin conversión a número flotante (hasta 6
+            decimales).
+          </p>
+          <div className="identity-actions">
+            <button
+              type="button"
+              onClick={() => setLines((current) => [...current, { variant_id: '', quantity: '1' }])}
+              disabled={lines.length >= 100}
+            >
+              Añadir artículo
+            </button>
+            <button className="button button--primary" type="submit" disabled={creating}>
+              {creating ? 'Creando borrador…' : 'Crear borrador'}
+            </button>
+          </div>
+        </form>
+      </section>
+      <section className="panel" aria-labelledby="draft-list-heading">
+        <h2 id="draft-list-heading">Pedidos de la empresa seleccionada</h2>
+        <div className="identity-form">
+          <label>
+            Desde
+            <input
+              type="date"
+              value={createdFrom}
+              onChange={(event) => {
+                setCreatedFrom(event.target.value)
+                setOffset(0)
+              }}
+            />
+          </label>
+          <label>
+            Hasta
+            <input
+              type="date"
+              value={createdTo}
+              onChange={(event) => {
+                setCreatedTo(event.target.value)
+                setOffset(0)
+              }}
+            />
+          </label>
+        </div>
+        <button type="button" onClick={() => void loadOrders()} disabled={!companyId || loading}>
+          Actualizar lista
+        </button>
+        {loading ? (
+          <p role="status" aria-busy="true">
+            Cargando pedidos…
+          </p>
+        ) : orders.length === 0 ? (
+          <p>No hay pedidos para esta empresa.</p>
+        ) : (
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Estado</th>
+                  <th>Canal</th>
+                  <th>Creado</th>
+                  <th>Artículos</th>
+                </tr>
+              </thead>
+              <tbody>
+                {orders.map((order) => (
+                  <tr key={order.id}>
+                    <td>{order.id}</td>
+                    <td>{order.status}</td>
+                    <td>{order.channel}</td>
+                    <td>{order.created_at}</td>
+                    <td>
+                      {order.items
+                        .map((item) => `${item.variant_id}: ${item.quantity}`)
+                        .join(' · ')}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <nav aria-label="Paginación de borradores" className="identity-actions">
+          <button
+            type="button"
+            onClick={() => setOffset((current) => Math.max(0, current - 50))}
+            disabled={offset === 0 || loading}
+          >
+            Página anterior
+          </button>
+          <span aria-live="polite">Página {Math.floor(offset / 50) + 1}</span>
+          <button
+            type="button"
+            onClick={() => setOffset((current) => current + 50)}
+            disabled={!hasNextPage || loading}
+          >
+            Página siguiente
+          </button>
+        </nav>
+      </section>
+    </div>
+  )
+}

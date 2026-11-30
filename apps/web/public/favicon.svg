@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="AdminGranFormato">
+  <rect width="32" height="32" rx="6" fill="#0b5c54" />
+  <path
+    d="M8 23V9h3.6l3.2 7.2L18 9h3.6v14h-3V14.8l-2.7 6h-2.2l-2.7-6V23H8Z"
+    fill="#ffffff"
+  />
+</svg>
