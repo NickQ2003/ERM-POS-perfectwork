@@ -10,7 +10,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -59,6 +59,17 @@ class OrderItemView(BaseModel):
     id: UUID
     variant_id: UUID
     quantity: Decimal
+
+
+class OrderItemQuantityUpdate(BaseModel):
+    quantity: Decimal = Field(gt=0, max_digits=18, decimal_places=6)
+
+    @field_validator("quantity", mode="before")
+    @classmethod
+    def require_decimal_string(cls, value: object) -> object:
+        if not isinstance(value, str):
+            raise ValueError("quantity must be a decimal string")
+        return value
 
 
 class OrderView(BaseModel):
@@ -232,3 +243,82 @@ async def get_order(
     if order is None:
         raise HTTPException(404, "Order not found")
     return await _view(session, order)
+
+
+@router.patch("/{order_id}/items/{item_id}", response_model=OrderItemView)
+async def update_order_item_quantity(
+    order_id: UUID,
+    item_id: UUID,
+    payload: OrderItemQuantityUpdate,
+    idempotency_key: str = Header(
+        ...,
+        alias="Idempotency-Key",
+        min_length=1,
+        max_length=255,
+        pattern=r"^[\x21-\x7e]+$",
+    ),
+    actor: User = Depends(require_global_owner),
+    session: AsyncSession = Depends(get_session),
+) -> OrderItemView:
+    canonical_request = json.dumps(
+        {
+            "actor_id": str(actor.id),
+            "action": "order_item.quantity_updated",
+            "order_id": str(order_id),
+            "item_id": str(item_id),
+            "payload": payload.model_dump(mode="json"),
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    )
+    fingerprint = hashlib.sha256(canonical_request.encode("utf-8")).hexdigest()
+    scope = f"orders:update-item:{order_id}:{item_id}"
+    await session.execute(
+        insert(IdempotencyKey)
+        .values(scope=scope, idempotency_key=idempotency_key, request_fingerprint=fingerprint)
+        .on_conflict_do_nothing(
+            index_elements=[IdempotencyKey.scope, IdempotencyKey.idempotency_key]
+        )
+    )
+    stored_key = await session.scalar(
+        select(IdempotencyKey)
+        .where(IdempotencyKey.scope == scope, IdempotencyKey.idempotency_key == idempotency_key)
+        .with_for_update()
+    )
+    if stored_key is None:
+        raise HTTPException(500, "Unable to reserve idempotency key")
+    if stored_key.request_fingerprint != fingerprint:
+        raise HTTPException(409, "Idempotency-Key was already used for a different request")
+    if stored_key.response_body is not None:
+        await session.commit()
+        return OrderItemView.model_validate(stored_key.response_body)
+
+    order = await session.scalar(select(Order).where(Order.id == order_id).with_for_update())
+    if order is None:
+        raise HTTPException(404, "Order not found")
+    if order.status != "draft":
+        raise HTTPException(409, "Only draft orders can be edited")
+    item = await session.scalar(
+        select(OrderItem)
+        .where(OrderItem.id == item_id, OrderItem.order_id == order.id)
+        .with_for_update()
+    )
+    if item is None:
+        raise HTTPException(404, "Order item not found")
+    item.quantity = payload.quantity
+    await session.flush()
+    await record_operation(
+        session,
+        action="order_item.quantity_updated",
+        actor_id=actor.id,
+        resource_type="order_item",
+        resource_id=item.id,
+        company_id=order.company_id,
+    )
+    response = OrderItemView(id=item.id, variant_id=item.variant_id, quantity=item.quantity)
+    stored_key.response_status = 200
+    stored_key.response_body = response.model_dump(mode="json")
+    stored_key.completed_at = datetime.now(UTC)
+    await session.commit()
+    return response

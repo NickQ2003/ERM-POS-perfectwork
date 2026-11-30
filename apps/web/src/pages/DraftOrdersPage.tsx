@@ -17,11 +17,12 @@ type Order = {
 }
 type Line = { variant_id: string; quantity: string }
 type Channel = 'pos' | 'perfectwork_web' | 'supercupos_web'
+type QuantityEdit = { orderId: string; itemId: string; quantity: string }
 
 const channels: Channel[] = ['pos', 'perfectwork_web', 'supercupos_web']
 
 export function DraftOrdersPage() {
-  const { request: authenticatedRequest } = useAuth()
+  const { request: authenticatedRequest, user } = useAuth()
   const [companies, setCompanies] = useState<Company[]>([])
   const [products, setProducts] = useState<Product[]>([])
   const [variants, setVariants] = useState<Variant[]>([])
@@ -39,8 +40,13 @@ export function DraftOrdersPage() {
   const [loading, setLoading] = useState(false)
   const [creating, setCreating] = useState(false)
   const [lineErrors, setLineErrors] = useState<Record<string, string>>({})
+  const [quantityEdit, setQuantityEdit] = useState<QuantityEdit | null>(null)
+  const [quantityEditError, setQuantityEditError] = useState('')
+  const [savingItemId, setSavingItemId] = useState('')
   const pendingCreate = useRef<{ body: string; key: string } | null>(null)
   const createInFlight = useRef(false)
+  const pendingQuantityEdit = useRef<{ fingerprint: string; key: string } | null>(null)
+  const quantityEditInFlight = useRef(false)
 
   const request = useCallback(
     <T,>(path: string, init: RequestInit = {}) => authenticatedRequest<T>(path, init),
@@ -167,6 +173,57 @@ export function DraftOrdersPage() {
     } finally {
       createInFlight.current = false
       setCreating(false)
+    }
+  }
+
+  async function updateItemQuantity(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!quantityEdit || quantityEditInFlight.current) return
+    if (
+      !/^(?:\d+)(?:\.\d{1,6})?$/.test(quantityEdit.quantity) ||
+      /^0+(?:\.0+)?$/.test(quantityEdit.quantity)
+    ) {
+      setQuantityEditError('Ingresa una cantidad decimal mayor que cero (máximo 6 decimales).')
+      return
+    }
+    setQuantityEditError('')
+    setError('')
+    const body = JSON.stringify({ quantity: quantityEdit.quantity })
+    const fingerprint = JSON.stringify([user?.id, quantityEdit.orderId, quantityEdit.itemId, body])
+    if (pendingQuantityEdit.current?.fingerprint !== fingerprint) {
+      pendingQuantityEdit.current = { fingerprint, key: crypto.randomUUID() }
+    }
+    const key = pendingQuantityEdit.current.key
+    quantityEditInFlight.current = true
+    setSavingItemId(quantityEdit.itemId)
+    try {
+      await request<OrderItem>(`/orders/${quantityEdit.orderId}/items/${quantityEdit.itemId}`, {
+        method: 'PATCH',
+        body,
+        headers: { 'Idempotency-Key': key },
+      })
+      pendingQuantityEdit.current = null
+      setOrders((current) =>
+        current.map((order) =>
+          order.id === quantityEdit.orderId
+            ? {
+                ...order,
+                items: order.items.map((item) =>
+                  item.id === quantityEdit.itemId
+                    ? { ...item, quantity: quantityEdit.quantity }
+                    : item,
+                ),
+              }
+            : order,
+        ),
+      )
+      setMessage(`Cantidad actualizada para el artículo ${quantityEdit.itemId} del borrador.`)
+      setQuantityEdit(null)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'No se pudo actualizar la cantidad.')
+    } finally {
+      quantityEditInFlight.current = false
+      setSavingItemId('')
     }
   }
 
@@ -384,9 +441,85 @@ export function DraftOrdersPage() {
                     <td>{order.channel}</td>
                     <td>{order.created_at}</td>
                     <td>
-                      {order.items
-                        .map((item) => `${item.variant_id}: ${item.quantity}`)
-                        .join(' · ')}
+                      <ul>
+                        {order.items.map((item) => (
+                          <li key={item.id}>
+                            {quantityEdit?.itemId === item.id &&
+                            quantityEdit.orderId === order.id ? (
+                              <form className="identity-actions" onSubmit={updateItemQuantity}>
+                                <label>
+                                  Cantidad para artículo {item.variant_id}
+                                  <input
+                                    inputMode="decimal"
+                                    value={quantityEdit.quantity}
+                                    aria-invalid={Boolean(quantityEditError)}
+                                    aria-describedby={
+                                      quantityEditError
+                                        ? 'draft-item-quantity-error'
+                                        : 'draft-item-quantity-help'
+                                    }
+                                    onChange={(event) => {
+                                      setQuantityEdit({
+                                        ...quantityEdit,
+                                        quantity: event.target.value,
+                                      })
+                                      setQuantityEditError('')
+                                    }}
+                                  />
+                                </label>
+                                <button type="submit" disabled={savingItemId === item.id}>
+                                  {savingItemId === item.id ? 'Guardando…' : 'Guardar cantidad'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={savingItemId === item.id}
+                                  onClick={() => {
+                                    setQuantityEdit(null)
+                                    setQuantityEditError('')
+                                  }}
+                                >
+                                  Cancelar
+                                </button>
+                                <span id="draft-item-quantity-help" className="meta">
+                                  Texto decimal hasta 6 decimales; el pedido sigue siendo borrador.
+                                </span>
+                                {quantityEditError && (
+                                  <span
+                                    id="draft-item-quantity-error"
+                                    className="notice notice--error"
+                                    role="alert"
+                                  >
+                                    {quantityEditError}
+                                  </span>
+                                )}
+                              </form>
+                            ) : (
+                              <>
+                                {item.variant_id}: {item.quantity}{' '}
+                                {order.status === 'draft' && (
+                                  <button
+                                    type="button"
+                                    aria-label={`Editar cantidad para artículo ${item.variant_id}`}
+                                    onClick={() => {
+                                      pendingQuantityEdit.current = null
+                                      setQuantityEdit({
+                                        orderId: order.id,
+                                        itemId: item.id,
+                                        quantity: item.quantity,
+                                      })
+                                      setQuantityEditError('')
+                                      setError('')
+                                      setMessage('')
+                                    }}
+                                  >
+                                    Editar cantidad
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
                     </td>
                   </tr>
                 ))}

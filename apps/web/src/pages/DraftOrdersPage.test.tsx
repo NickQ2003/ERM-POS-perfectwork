@@ -213,4 +213,98 @@ describe('DraftOrdersPage', () => {
     expect(keys[2]).not.toBe(keys[1])
     fetchMock.mockRestore()
   })
+
+  it('edits a draft item quantity through the item PATCH contract without converting decimals', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/companies')) return Response.json([{ id: 'company-1', name: 'Tienda' }])
+      if (url.includes('/catalog/products?')) return Response.json(products)
+      if (url.includes('/orders?'))
+        return Response.json([
+          {
+            id: 'order-1',
+            company_id: 'company-1',
+            channel: 'pos',
+            status: 'draft',
+            created_by: 'user-1',
+            created_at: '2026-01-01',
+            items: [{ id: 'item-1', variant_id: 'variant-1', quantity: '1.25' }],
+          },
+        ])
+      if (init?.method === 'PATCH')
+        return Response.json({ id: 'item-1', variant_id: 'variant-1', quantity: '2.000001' })
+      return Response.json([])
+    })
+    renderPage()
+    await user.selectOptions(await screen.findByLabelText('Empresa'), 'company-1')
+    const edit = await screen.findByRole('button', { name: /editar cantidad/i })
+    await user.click(edit)
+    const quantity = screen.getByLabelText('Cantidad para artículo variant-1')
+    await user.clear(quantity)
+    await user.type(quantity, '2.000001')
+    await user.click(screen.getByRole('button', { name: 'Guardar cantidad' }))
+
+    await screen.findByRole('status')
+    const patchCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH')
+    expect(patchCall?.[0]).toBe('/api/v1/orders/order-1/items/item-1')
+    expect(JSON.parse(String(patchCall?.[1]?.body))).toEqual({ quantity: '2.000001' })
+    expect(patchCall?.[1]?.headers).toEqual(
+      expect.objectContaining({ 'Idempotency-Key': expect.stringMatching(/^[0-9a-f-]{36}$/i) }),
+    )
+    expect(screen.getByText('variant-1: 2.000001')).toBeInTheDocument()
+    expect(screen.getByText(/no son ventas/i)).toBeInTheDocument()
+    fetchMock.mockRestore()
+  })
+
+  it('reuses the edit key after failure and blocks duplicate submissions while saving', async () => {
+    const user = userEvent.setup()
+    let patchAttempts = 0
+    let finishPatch: ((response: Response) => void) | undefined
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/companies')) return Response.json([{ id: 'company-1', name: 'Tienda' }])
+      if (url.includes('/catalog/products?')) return Response.json(products)
+      if (url.includes('/orders?'))
+        return Response.json([
+          {
+            id: 'order-1',
+            company_id: 'company-1',
+            channel: 'pos',
+            status: 'draft',
+            created_by: 'user-1',
+            created_at: '2026-01-01',
+            items: [{ id: 'item-1', variant_id: 'variant-1', quantity: '1.25' }],
+          },
+        ])
+      if (init?.method === 'PATCH') {
+        patchAttempts += 1
+        if (patchAttempts === 1) throw new TypeError('network error')
+        return new Promise<Response>((resolve) => {
+          finishPatch = resolve
+        })
+      }
+      return Response.json([])
+    })
+    renderPage()
+    await user.selectOptions(await screen.findByLabelText('Empresa'), 'company-1')
+    await user.click(await screen.findByRole('button', { name: /editar cantidad/i }))
+    const quantity = screen.getByLabelText('Cantidad para artículo variant-1')
+    await user.clear(quantity)
+    await user.type(quantity, '2.5')
+    await user.click(screen.getByRole('button', { name: 'Guardar cantidad' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('network error')
+    await user.click(screen.getByRole('button', { name: 'Guardar cantidad' }))
+    const saveButton = screen.getByRole('button', { name: 'Guardando…' })
+    await user.click(saveButton)
+    expect(patchAttempts).toBe(2)
+    const patchCalls = fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH')
+    const keys = patchCalls.map(
+      ([, init]) => (init?.headers as Record<string, string>)['Idempotency-Key'],
+    )
+    expect(keys[1]).toBe(keys[0])
+    finishPatch?.(Response.json({ id: 'item-1', variant_id: 'variant-1', quantity: '2.5' }))
+    await screen.findByText('variant-1: 2.5')
+    fetchMock.mockRestore()
+  })
 })

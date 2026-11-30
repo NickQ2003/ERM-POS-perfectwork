@@ -2,7 +2,6 @@
 
 from uuid import UUID
 
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import OperationAuditEvent
@@ -17,14 +16,13 @@ async def record_operation(
     resource_id: UUID,
     company_id: UUID,
 ) -> None:
-    """Record a successful resource action once, inside its caller's transaction."""
-    statement = insert(OperationAuditEvent).values(
-        action=action,
-        actor_id=actor_id,
-        resource_type=resource_type,
-        resource_id=resource_id,
-        company_id=company_id,
-    )
-    await session.execute(
-        statement.on_conflict_do_nothing(constraint="uq_operation_audit_event_resource")
+    """Record a resource action inside its caller's transaction."""
+    session.add(
+        OperationAuditEvent(
+            action=action,
+            actor_id=actor_id,
+            resource_type=resource_type,
+            resource_id=resource_id,
+            company_id=company_id,
+        )
     )
