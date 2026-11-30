@@ -1,0 +1,1 @@
+"""Initial business entity registration."""

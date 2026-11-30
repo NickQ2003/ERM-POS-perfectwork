@@ -1,0 +1,156 @@
+"""Alembic migration tests (require a real PostgreSQL database).
+
+The tests are skipped when ``TEST_DATABASE_URL`` is not set. To run them locally,
+use the runner that creates its own disposable database:
+
+.. code-block:: bash
+
+    python scripts/test_suite_docker.py
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
+
+TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL", "")
+ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
+
+
+def _alembic_config(database_url: str) -> object:
+    from alembic.config import Config
+
+    config = Config(str(ALEMBIC_INI))
+    config.set_main_option("sqlalchemy.url", database_url)
+    return config
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not TEST_DATABASE_URL, reason="TEST_DATABASE_URL is not configured")
+def test_upgrade_and_downgrade_are_reversible() -> None:
+    from alembic import command
+
+    config = _alembic_config(TEST_DATABASE_URL)
+
+    command.downgrade(config, "base")
+    command.upgrade(config, "head")
+
+    command.downgrade(config, "base")
+    command.upgrade(config, "head")
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not TEST_DATABASE_URL, reason="TEST_DATABASE_URL is not configured")
+async def test_migration_creates_expected_tables() -> None:
+    from alembic import command
+
+    config = _alembic_config(TEST_DATABASE_URL)
+    command.upgrade(config, "head")
+
+    engine = create_async_engine(TEST_DATABASE_URL)
+    try:
+        async with engine.connect() as connection:
+            result = await connection.execute(
+                text(
+                    "SELECT table_name FROM information_schema.tables "
+                    "WHERE table_schema = 'public' ORDER BY table_name"
+                )
+            )
+            tables = {row[0] for row in result.fetchall()}
+            trigger = await connection.scalar(
+                text(
+                    "SELECT count(*) FROM pg_trigger "
+                    "WHERE tgname = 'trg_workflow_versions_immutable' AND NOT tgisinternal"
+                )
+            )
+    finally:
+        await engine.dispose()
+
+    assert "alembic_version" in tables
+    assert "app_metadata" in tables
+    assert "idempotency_keys" in tables
+    assert {
+        "catalog_products",
+        "catalog_variants",
+        "catalog_categories",
+        "catalog_attributes",
+        "catalog_product_categories",
+        "channel_products",
+        "channel_prices",
+    } <= tables
+    assert {"workflow_templates", "workflow_versions"} <= tables
+    assert {"bom_templates", "bom_versions", "bom_components"} <= tables
+    assert "production_orders" not in tables
+    assert trigger == 1
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not TEST_DATABASE_URL, reason="TEST_DATABASE_URL is not configured")
+async def test_inventory_movement_sign_constraint_and_downgrade() -> None:
+    from alembic import command
+    from sqlalchemy.exc import IntegrityError
+
+    config = _alembic_config(TEST_DATABASE_URL)
+    engine = create_async_engine(TEST_DATABASE_URL)
+    try:
+        command.downgrade(config, "0014_operations_audit")
+        command.upgrade(config, "head")
+
+        async with engine.connect() as connection:
+            transaction = await connection.begin()
+            await connection.execute(text("SET LOCAL session_replication_role = replica"))
+            try:
+                for movement_type, quantity in (
+                    ("receipt", "1"),
+                    ("issue", "-1"),
+                    ("adjustment", "-1"),
+                    ("receipt", "-1"),
+                    ("issue", "1"),
+                    ("adjustment", "0"),
+                ):
+                    try:
+                        async with connection.begin_nested():
+                            await connection.execute(
+                                text(
+                                    "INSERT INTO inventory_movements "
+                                    "(id, owner_party_id, variant_id, location_id, movement_type, "
+                                    "quantity, balance_after, reason, idempotency_key, "
+                                    "request_fingerprint, created_by) VALUES "
+                                    "(:id, :owner, :variant, :location, :kind, :quantity, 0, "
+                                    "'test', :key, 'fingerprint', :user)"
+                                ),
+                                {
+                                    "id": uuid4(),
+                                    "owner": uuid4(),
+                                    "variant": uuid4(),
+                                    "location": uuid4(),
+                                    "kind": movement_type,
+                                    "quantity": quantity,
+                                    "key": str(uuid4()),
+                                    "user": uuid4(),
+                                },
+                            )
+                    except IntegrityError:
+                        if (movement_type, quantity) in {
+                            ("receipt", "1"),
+                            ("issue", "-1"),
+                            ("adjustment", "-1"),
+                        }:
+                            raise
+                    else:
+                        if (movement_type, quantity) in {
+                            ("receipt", "-1"),
+                            ("issue", "1"),
+                            ("adjustment", "0"),
+                        }:
+                            pytest.fail(f"accepted invalid {movement_type} quantity {quantity}")
+            finally:
+                await transaction.rollback()
+
+    finally:
+        await engine.dispose()
