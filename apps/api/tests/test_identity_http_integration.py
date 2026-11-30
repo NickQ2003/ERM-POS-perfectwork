@@ -28,6 +28,7 @@ from app.db.models import (
     Company,
     EntityCreationAudit,
     IdempotencyKey,
+    OperationAuditEvent,
     Party,
     Permission,
     Role,
@@ -1003,6 +1004,73 @@ async def test_draft_order_preserves_decimal_quantities_and_has_no_stock_or_paym
         assert quantity == Decimal("1.234567")
         assert await session.scalar(select(Order.status).where(Order.id == body["id"])) == "draft"
         assert await session.scalar(select(func.count()).select_from(InventoryMovement)) == 0
+
+
+async def test_add_item_to_draft_order_is_idempotent_and_audited(
+    identity_http: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+) -> None:
+    client, factory = identity_http
+    auth = await _owner_auth(client, factory)
+    async with factory() as session:
+        party = Party(party_type="company", display_name="Add item company")
+        session.add(party)
+        await session.flush()
+        company = Company(party_id=party.id, name=f"Add item {uuid4()}")
+        product = CatalogProduct(name="Add item product", product_type="physical")
+        session.add_all([company, product])
+        await session.flush()
+        variant = CatalogVariant(product_id=product.id, sku=f"add-{uuid4()}", name="Variant")
+        session.add(variant)
+        await session.flush()
+        session.add(
+            ChannelProduct(
+                variant_id=variant.id,
+                company_id=company.id,
+                channel="pos",
+                is_published=True,
+            )
+        )
+        owner = await session.scalar(select(User).where(User.email.like("owner-%@example.test")))
+        assert owner is not None
+        order = Order(company_id=company.id, channel="pos", status="draft", created_by=owner.id)
+        session.add(order)
+        await session.commit()
+        order_id, variant_id = str(order.id), str(variant.id)
+
+    key = f"add-item-{uuid4()}"
+    headers = {**auth, "Idempotency-Key": key}
+    path = f"/api/v1/orders/{order_id}/items"
+    payload = {"variant_id": variant_id, "quantity": "2.5"}
+    response = await client.post(path, headers=headers, json=payload)
+    assert response.status_code == 201, response.text
+    replay = await client.post(path, headers=headers, json=payload)
+    assert replay.status_code == 201
+    assert replay.json() == response.json()
+    assert response.json()["quantity"] == "2.5"
+
+    async with factory() as session:
+        items = (
+            await session.scalars(select(OrderItem).where(OrderItem.order_id == order_id))
+        ).all()
+        assert len(items) == 1
+        assert items[0].quantity == Decimal("2.5")
+        assert await session.scalar(select(func.count()).select_from(InventoryMovement)) == 0
+        assert (
+            await session.scalar(
+                select(func.count())
+                .select_from(OperationAuditEvent)
+                .where(
+                    OperationAuditEvent.action == "order_item.added",
+                    OperationAuditEvent.resource_id == items[0].id,
+                )
+            )
+            == 1
+        )
+
+    mismatch = await client.post(
+        path, headers=headers, json={"variant_id": variant_id, "quantity": "3"}
+    )
+    assert mismatch.status_code == 409
 
 
 async def test_draft_order_history_filters_by_company_date_status_and_pagination(

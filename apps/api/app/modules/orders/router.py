@@ -245,6 +245,94 @@ async def get_order(
     return await _view(session, order)
 
 
+@router.post("/{order_id}/items", response_model=OrderItemView, status_code=201)
+async def add_order_item(
+    order_id: UUID,
+    payload: OrderItemInput,
+    idempotency_key: str = Header(
+        ...,
+        alias="Idempotency-Key",
+        min_length=1,
+        max_length=255,
+        pattern=r"^[\x21-\x7e]+$",
+    ),
+    actor: User = Depends(require_global_owner),
+    session: AsyncSession = Depends(get_session),
+) -> OrderItemView:
+    canonical_request = json.dumps(
+        {
+            "actor_id": str(actor.id),
+            "action": "order_item.added",
+            "order_id": str(order_id),
+            "payload": payload.model_dump(mode="json"),
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    )
+    fingerprint = hashlib.sha256(canonical_request.encode("utf-8")).hexdigest()
+    scope = f"orders:add-item:{order_id}"
+    await session.execute(
+        insert(IdempotencyKey)
+        .values(scope=scope, idempotency_key=idempotency_key, request_fingerprint=fingerprint)
+        .on_conflict_do_nothing(
+            index_elements=[IdempotencyKey.scope, IdempotencyKey.idempotency_key]
+        )
+    )
+    stored_key = await session.scalar(
+        select(IdempotencyKey)
+        .where(IdempotencyKey.scope == scope, IdempotencyKey.idempotency_key == idempotency_key)
+        .with_for_update()
+    )
+    if stored_key is None:
+        raise HTTPException(500, "Unable to reserve idempotency key")
+    if stored_key.request_fingerprint != fingerprint:
+        raise HTTPException(409, "Idempotency-Key was already used for a different request")
+    if stored_key.response_body is not None:
+        await session.commit()
+        return OrderItemView.model_validate(stored_key.response_body)
+
+    order = await session.scalar(select(Order).where(Order.id == order_id).with_for_update())
+    if order is None:
+        raise HTTPException(404, "Order not found")
+    if order.status != "draft":
+        raise HTTPException(409, "Only draft orders can be edited")
+    variant = await session.get(CatalogVariant, payload.variant_id)
+    if variant is None or not variant.is_active or variant.deleted_at is not None:
+        raise HTTPException(422, "Variant must be active and not deleted")
+    product = await session.get(CatalogProduct, variant.product_id)
+    if product is None or not product.is_active or product.deleted_at is not None:
+        raise HTTPException(422, "Variant must belong to an active product")
+    publication = await session.scalar(
+        select(ChannelProduct.id).where(
+            ChannelProduct.variant_id == payload.variant_id,
+            ChannelProduct.company_id == order.company_id,
+            ChannelProduct.channel == order.channel,
+            ChannelProduct.is_published.is_(True),
+        )
+    )
+    if publication is None:
+        raise HTTPException(422, "Variant must be published for this company and channel")
+
+    item = OrderItem(order_id=order.id, variant_id=payload.variant_id, quantity=payload.quantity)
+    session.add(item)
+    await session.flush()
+    await record_operation(
+        session,
+        action="order_item.added",
+        actor_id=actor.id,
+        resource_type="order_item",
+        resource_id=item.id,
+        company_id=order.company_id,
+    )
+    response = OrderItemView(id=item.id, variant_id=item.variant_id, quantity=item.quantity)
+    stored_key.response_status = 201
+    stored_key.response_body = response.model_dump(mode="json")
+    stored_key.completed_at = datetime.now(UTC)
+    await session.commit()
+    return response
+
+
 @router.patch("/{order_id}/items/{item_id}", response_model=OrderItemView)
 async def update_order_item_quantity(
     order_id: UUID,

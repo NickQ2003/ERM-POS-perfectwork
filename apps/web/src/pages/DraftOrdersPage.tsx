@@ -18,6 +18,7 @@ type Order = {
 type Line = { variant_id: string; quantity: string }
 type Channel = 'pos' | 'perfectwork_web' | 'supercupos_web'
 type QuantityEdit = { orderId: string; itemId: string; quantity: string }
+type AddItemDraft = { orderId: string; variantId: string; quantity: string }
 
 const channels: Channel[] = ['pos', 'perfectwork_web', 'supercupos_web']
 
@@ -43,10 +44,15 @@ export function DraftOrdersPage() {
   const [quantityEdit, setQuantityEdit] = useState<QuantityEdit | null>(null)
   const [quantityEditError, setQuantityEditError] = useState('')
   const [savingItemId, setSavingItemId] = useState('')
+  const [addItemDraft, setAddItemDraft] = useState<AddItemDraft | null>(null)
+  const [addingItem, setAddingItem] = useState(false)
+  const [addItemError, setAddItemError] = useState('')
+  const addItemInFlight = useRef(false)
   const pendingCreate = useRef<{ body: string; key: string } | null>(null)
   const createInFlight = useRef(false)
   const pendingQuantityEdit = useRef<{ fingerprint: string; key: string } | null>(null)
   const quantityEditInFlight = useRef(false)
+  const pendingAddItem = useRef<{ fingerprint: string; key: string } | null>(null)
 
   const request = useCallback(
     <T,>(path: string, init: RequestInit = {}) => authenticatedRequest<T>(path, init),
@@ -224,6 +230,50 @@ export function DraftOrdersPage() {
     } finally {
       quantityEditInFlight.current = false
       setSavingItemId('')
+    }
+  }
+
+  async function addItemToDraft(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!addItemDraft || addItemInFlight.current) return
+    if (
+      !addItemDraft.variantId ||
+      !/^(?:\d+)(?:\.\d{1,6})?$/.test(addItemDraft.quantity) ||
+      /^0+(?:\.0+)?$/.test(addItemDraft.quantity)
+    ) {
+      setAddItemError(
+        'Selecciona una variante e ingresa una cantidad decimal mayor que cero (máximo 6 decimales).',
+      )
+      return
+    }
+    setAddItemError('')
+    const body = JSON.stringify({
+      variant_id: addItemDraft.variantId,
+      quantity: addItemDraft.quantity,
+    })
+    const fingerprint = JSON.stringify([user?.id, addItemDraft.orderId, body])
+    if (pendingAddItem.current?.fingerprint !== fingerprint) {
+      pendingAddItem.current = { fingerprint, key: crypto.randomUUID() }
+    }
+    addItemInFlight.current = true
+    setAddingItem(true)
+    try {
+      await request<OrderItem>(`/orders/${addItemDraft.orderId}/items`, {
+        method: 'POST',
+        body,
+        headers: { 'Idempotency-Key': pendingAddItem.current.key },
+      })
+      pendingAddItem.current = null
+      setMessage(`Artículo agregado al borrador ${addItemDraft.orderId}.`)
+      setAddItemDraft(null)
+      await loadOrders(companyId)
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : 'No se pudo agregar el artículo al borrador.',
+      )
+    } finally {
+      addItemInFlight.current = false
+      setAddingItem(false)
     }
   }
 
@@ -520,6 +570,72 @@ export function DraftOrdersPage() {
                           </li>
                         ))}
                       </ul>
+                      {order.status === 'draft' &&
+                        (addItemDraft?.orderId === order.id ? (
+                          <form className="identity-actions" onSubmit={addItemToDraft}>
+                            <label>
+                              Variante para pedido {order.id}
+                              <select
+                                required
+                                value={addItemDraft.variantId}
+                                onChange={(event) => {
+                                  setAddItemDraft({
+                                    ...addItemDraft,
+                                    variantId: event.target.value,
+                                  })
+                                  setAddItemError('')
+                                }}
+                              >
+                                <option value="">Seleccionar variante…</option>
+                                {variants.map((variant) => (
+                                  <option key={variant.id} value={variant.id}>
+                                    {variant.sku} — {variant.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <label>
+                              Cantidad para pedido {order.id}
+                              <input
+                                inputMode="decimal"
+                                required
+                                value={addItemDraft.quantity}
+                                onChange={(event) => {
+                                  setAddItemDraft({ ...addItemDraft, quantity: event.target.value })
+                                  setAddItemError('')
+                                }}
+                              />
+                            </label>
+                            <button type="submit" disabled={addingItem}>
+                              {addingItem ? 'Agregando…' : 'Agregar artículo'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={addingItem}
+                              onClick={() => setAddItemDraft(null)}
+                            >
+                              Cancelar
+                            </button>
+                            {addItemError && (
+                              <span role="alert" className="notice notice--error">
+                                {addItemError}
+                              </span>
+                            )}
+                          </form>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              pendingAddItem.current = null
+                              setAddItemDraft({ orderId: order.id, variantId: '', quantity: '1' })
+                              setAddItemError('')
+                              setError('')
+                              setMessage('')
+                            }}
+                          >
+                            Agregar artículo al borrador {order.id}
+                          </button>
+                        ))}
                     </td>
                   </tr>
                 ))}

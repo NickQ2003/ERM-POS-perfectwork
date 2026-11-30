@@ -257,6 +257,60 @@ describe('DraftOrdersPage', () => {
     fetchMock.mockRestore()
   })
 
+  it('adds a decimal-text item to an existing draft with an idempotency key', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/companies')) return Response.json([{ id: 'company-1', name: 'Tienda' }])
+      if (url.includes('/catalog/products?')) return Response.json(products)
+      if (url.includes('/variants?')) return Response.json(variants)
+      if (url.includes('/orders?'))
+        return Response.json([
+          {
+            id: 'order-1',
+            company_id: 'company-1',
+            channel: 'pos',
+            status: 'draft',
+            created_by: 'user-1',
+            created_at: '2026-01-01',
+            items: [],
+          },
+        ])
+      if (init?.method === 'POST')
+        return Response.json(
+          { id: 'item-2', variant_id: 'variant-1', quantity: '1.250001' },
+          { status: 201 },
+        )
+      return Response.json([])
+    })
+    renderPage()
+    await user.selectOptions(await screen.findByLabelText('Empresa'), 'company-1')
+    await user.selectOptions(screen.getByLabelText('Producto'), 'product-1')
+    await user.click(
+      await screen.findByRole('button', { name: 'Agregar artículo al borrador order-1' }),
+    )
+    await user.selectOptions(
+      await screen.findByLabelText('Variante para pedido order-1'),
+      'variant-1',
+    )
+    await user.clear(screen.getByLabelText('Cantidad para pedido order-1'))
+    await user.type(screen.getByLabelText('Cantidad para pedido order-1'), '1.250001')
+    await user.click(screen.getByRole('button', { name: 'Agregar artículo' }))
+
+    const addCall = fetchMock.mock.calls.find(
+      ([url, init]) => String(url).endsWith('/orders/order-1/items') && init?.method === 'POST',
+    )
+    expect(JSON.parse(String(addCall?.[1]?.body))).toEqual({
+      variant_id: 'variant-1',
+      quantity: '1.250001',
+    })
+    expect(addCall?.[1]?.headers).toEqual(
+      expect.objectContaining({ 'Idempotency-Key': expect.stringMatching(/^[0-9a-f-]{36}$/i) }),
+    )
+    expect(await screen.findByText(/Artículo agregado/)).toBeInTheDocument()
+    fetchMock.mockRestore()
+  })
+
   it('reuses the edit key after failure and blocks duplicate submissions while saving', async () => {
     const user = userEvent.setup()
     let patchAttempts = 0
