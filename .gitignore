@@ -1,0 +1,17 @@
+# Contexto privado proporcionado para el desarrollo
+CONTEXT/
+
+# Entornos y credenciales locales
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+node_modules/
+dist/
+coverage/
