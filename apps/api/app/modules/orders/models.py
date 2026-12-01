@@ -22,6 +22,9 @@ class Order(UUIDPrimaryKeyMixin, Base):
     company_id: Mapped[UUID] = mapped_column(
         ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False
     )
+    customer_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("customers.id", ondelete="RESTRICT"), nullable=True
+    )
     channel: Mapped[str] = mapped_column(String(30), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="draft")
     created_by: Mapped[UUID] = mapped_column(

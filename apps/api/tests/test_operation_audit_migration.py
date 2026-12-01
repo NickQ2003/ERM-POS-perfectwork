@@ -84,7 +84,7 @@ async def test_downgrade_with_duplicate_audit_events_rolls_back_without_data_los
                 )
             )
         assert len(rows.fetchall()) == 2
-        assert version == "0018_unique_global_user_roles"
+        assert version == "0019_order_customer"
         assert constraint == 0
     finally:
         await engine.dispose()

@@ -3,12 +3,15 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '../auth/auth-context'
 
 type Company = { id: string; name: string }
+type Customer = { id: string; name: string }
+type CustomerPage = { items: Customer[]; total: number }
 type Product = { id: string; name: string; is_active: boolean }
 type Variant = { id: string; sku: string; name: string; is_active: boolean }
 type OrderItem = { id: string; variant_id: string; quantity: string }
 type Order = {
   id: string
   company_id: string
+  customer_id: string | null
   channel: string
   status: string
   created_by: string
@@ -34,6 +37,14 @@ export function DraftOrdersPage() {
   const [offset, setOffset] = useState(0)
   const [hasNextPage, setHasNextPage] = useState(false)
   const [companyId, setCompanyId] = useState('')
+  const [customerId, setCustomerId] = useState('')
+  const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null)
+  const [customers, setCustomers] = useState<Customer[]>([])
+  const [customerTotal, setCustomerTotal] = useState(0)
+  const [customerOffset, setCustomerOffset] = useState(0)
+  const [customerSearchInput, setCustomerSearchInput] = useState('')
+  const [customerSearch, setCustomerSearch] = useState('')
+  const [customersLoading, setCustomersLoading] = useState(true)
   const [channel, setChannel] = useState<Channel>('pos')
   const [productId, setProductId] = useState('')
   const [lines, setLines] = useState<Line[]>([{ variant_id: '', quantity: '1' }])
@@ -122,6 +133,32 @@ export function DraftOrdersPage() {
 
   useEffect(() => {
     let active = true
+    const params = new URLSearchParams({ limit: '50', offset: String(customerOffset) })
+    if (customerSearch) params.set('search', customerSearch)
+    void request<CustomerPage>(`/customers?${params}`)
+      .then((page) => {
+        if (!active) return
+        const pageCustomers = page.items ?? []
+        setCustomers(pageCustomers)
+        setCustomerTotal(page.total ?? pageCustomers.length)
+        setError('')
+      })
+      .catch((reason: unknown) => {
+        if (!active) return
+        setCustomers([])
+        setCustomerTotal(0)
+        setError(reason instanceof Error ? reason.message : 'No se pudieron cargar los clientes.')
+      })
+      .finally(() => {
+        if (active) setCustomersLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [customerOffset, customerSearch, request])
+
+  useEffect(() => {
+    let active = true
     if (productId) {
       void request<{ data: Variant[] }>(
         `/catalog/products/${productId}/variants?page=1&page_size=100`,
@@ -160,6 +197,7 @@ export function DraftOrdersPage() {
     setError('')
     const body = JSON.stringify({
       company_id: companyId,
+      customer_id: customerId || null,
       channel,
       items: lines.map((line) => ({ variant_id: line.variant_id, quantity: line.quantity })),
     })
@@ -178,6 +216,8 @@ export function DraftOrdersPage() {
       pendingCreate.current = null
       setMessage(`Borrador creado: ${order.id}`)
       setLines([{ variant_id: '', quantity: '1' }])
+      setCustomerId('')
+      setSelectedCustomer(null)
       await loadOrders(companyId)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'No se pudo crear el borrador.')
@@ -316,6 +356,13 @@ export function DraftOrdersPage() {
     }
   }
 
+  function searchCustomers() {
+    if (customerSearchInput.trim() !== customerSearch || customerOffset !== 0)
+      setCustomersLoading(true)
+    setCustomerOffset(0)
+    setCustomerSearch(customerSearchInput.trim())
+  }
+
   return (
     <div className="page">
       <header className="page-header">
@@ -401,6 +448,74 @@ export function DraftOrdersPage() {
               ))}
             </select>
           </label>
+          <label>
+            Cliente (opcional)
+            <select
+              value={customerId}
+              onChange={(event) => {
+                const id = event.target.value
+                setCustomerId(id)
+                setSelectedCustomer(customers.find((customer) => customer.id === id) ?? null)
+              }}
+            >
+              <option value="">Sin cliente</option>
+              {selectedCustomer &&
+                !customers.some((customer) => customer.id === selectedCustomer.id) && (
+                  <option value={selectedCustomer.id}>{selectedCustomer.name}</option>
+                )}
+              {customers.map((customer) => (
+                <option key={customer.id} value={customer.id}>
+                  {customer.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div>
+            <div className="identity-actions" role="search">
+              <label>
+                Buscar cliente
+                <input
+                  type="search"
+                  value={customerSearchInput}
+                  maxLength={200}
+                  onChange={(event) => setCustomerSearchInput(event.target.value)}
+                />
+              </label>
+              <button type="button" onClick={searchCustomers} disabled={customersLoading}>
+                Buscar
+              </button>
+            </div>
+            {customersLoading ? (
+              <p role="status" aria-busy="true">
+                Cargando clientes…
+              </p>
+            ) : (
+              <div className="identity-actions" aria-label="Paginación de clientes">
+                <span aria-live="polite">{customerTotal} clientes disponibles</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomersLoading(true)
+                    setCustomerOffset((current) => Math.max(0, current - 50))
+                  }}
+                  disabled={customerOffset === 0}
+                >
+                  Clientes anteriores
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomersLoading(true)
+                    setCustomerOffset((current) => current + 50)
+                  }}
+                  disabled={customerOffset + 50 >= customerTotal}
+                >
+                  Más clientes
+                </button>
+              </div>
+            )}
+            <p className="meta">Los clientes no se asignan automáticamente a ninguna empresa.</p>
+          </div>
           <label>
             Producto
             <select

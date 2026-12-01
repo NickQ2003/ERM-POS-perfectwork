@@ -19,6 +19,7 @@ from app.db.models import Company, IdempotencyKey, Role, User, UserRole
 from app.db.session import get_session
 from app.modules.audit import record_operation
 from app.modules.catalog.models import CatalogProduct, CatalogVariant, ChannelProduct
+from app.modules.customers.models import Customer
 from app.modules.identity.router import current_user
 from app.modules.orders.models import Order, OrderItem
 
@@ -51,6 +52,7 @@ class OrderItemInput(BaseModel):
 
 class OrderCreate(BaseModel):
     company_id: UUID
+    customer_id: UUID | None = None
     channel: str = Field(pattern=r"^(pos|perfectwork_web|supercupos_web)$")
     items: list[OrderItemInput] = Field(min_length=1, max_length=100)
 
@@ -75,6 +77,7 @@ class OrderItemQuantityUpdate(BaseModel):
 class OrderView(BaseModel):
     id: UUID
     company_id: UUID
+    customer_id: UUID | None = None
     channel: str
     status: str
     created_by: UUID
@@ -91,6 +94,7 @@ async def _view(session: AsyncSession, order: Order) -> OrderView:
     return OrderView(
         id=order.id,
         company_id=order.company_id,
+        customer_id=order.customer_id,
         channel=order.channel,
         status=order.status,
         created_by=order.created_by,
@@ -115,28 +119,12 @@ async def create_order(
     actor: User = Depends(require_global_owner),
     session: AsyncSession = Depends(get_session),
 ) -> OrderView:
-    if await session.get(Company, payload.company_id) is None:
-        raise HTTPException(422, "Company does not exist")
-    for line in payload.items:
-        variant = await session.get(CatalogVariant, line.variant_id)
-        if variant is None or not variant.is_active or variant.deleted_at is not None:
-            raise HTTPException(422, "Each variant must be active and not deleted")
-        product = await session.get(CatalogProduct, variant.product_id)
-        if product is None or not product.is_active or product.deleted_at is not None:
-            raise HTTPException(422, "Each variant must belong to an active product")
-        publication = await session.scalar(
-            select(ChannelProduct.id).where(
-                ChannelProduct.variant_id == line.variant_id,
-                ChannelProduct.company_id == payload.company_id,
-                ChannelProduct.channel == payload.channel,
-                ChannelProduct.is_published.is_(True),
-            )
-        )
-        if publication is None:
-            raise HTTPException(422, "Each variant must be published for this company and channel")
-
+    canonical_payload = payload.model_dump(mode="json")
+    # Preserve the pre-0019 fingerprint for requests without a customer.
+    if payload.customer_id is None:
+        canonical_payload.pop("customer_id")
     canonical_request = json.dumps(
-        {"actor_id": str(actor.id), "payload": payload.model_dump(mode="json")},
+        {"actor_id": str(actor.id), "payload": canonical_payload},
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=True,
@@ -170,8 +158,38 @@ async def create_order(
         await session.commit()
         return OrderView.model_validate(stored_key.response_body)
 
+    # Mutable business state is checked only for a first execution, never on replay.
+    if await session.get(Company, payload.company_id) is None:
+        raise HTTPException(422, "Company does not exist")
+    if payload.customer_id is not None:
+        customer = await session.scalar(
+            select(Customer)
+            .where(Customer.id == payload.customer_id, Customer.deleted_at.is_(None))
+            .with_for_update()
+        )
+        if customer is None:
+            raise HTTPException(422, "Customer does not exist or is deleted")
+    for line in payload.items:
+        variant = await session.get(CatalogVariant, line.variant_id)
+        if variant is None or not variant.is_active or variant.deleted_at is not None:
+            raise HTTPException(422, "Each variant must be active and not deleted")
+        product = await session.get(CatalogProduct, variant.product_id)
+        if product is None or not product.is_active or product.deleted_at is not None:
+            raise HTTPException(422, "Each variant must belong to an active product")
+        publication = await session.scalar(
+            select(ChannelProduct.id).where(
+                ChannelProduct.variant_id == line.variant_id,
+                ChannelProduct.company_id == payload.company_id,
+                ChannelProduct.channel == payload.channel,
+                ChannelProduct.is_published.is_(True),
+            )
+        )
+        if publication is None:
+            raise HTTPException(422, "Each variant must be published for this company and channel")
+
     order = Order(
         company_id=payload.company_id,
+        customer_id=payload.customer_id,
         channel=payload.channel,
         status="draft",
         created_by=actor.id,

@@ -94,6 +94,7 @@ describe('DraftOrdersPage', () => {
     expect(createCall?.[0]).toContain('/orders')
     expect(JSON.parse(String(createCall?.[1]?.body))).toEqual({
       company_id: 'company-1',
+      customer_id: null,
       channel: 'pos',
       items: [{ variant_id: 'variant-1', quantity: '1.25' }],
     })
@@ -107,6 +108,49 @@ describe('DraftOrdersPage', () => {
       expect.stringContaining('/orders?company_id=company-1'),
       expect.anything(),
     )
+    fetchMock.mockRestore()
+  })
+
+  it('associates an optional customer and changes the idempotency key when the customer changes', async () => {
+    const user = userEvent.setup()
+    let attempts = 0
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/companies')) return Response.json([{ id: 'company-1', name: 'Tienda' }])
+      if (url.includes('/customers?'))
+        return Response.json({ items: [{ id: 'customer-1', name: 'Ana' }], total: 1 })
+      if (url.includes('/catalog/products?')) return Response.json(products)
+      if (url.includes('/variants?')) return Response.json(variants)
+      if (init?.method === 'POST') {
+        attempts += 1
+        if (attempts < 3) throw new TypeError('network error')
+        return Response.json({ id: 'order-1' }, { status: 201 })
+      }
+      return Response.json([])
+    })
+    renderPage()
+    await user.selectOptions(await screen.findByLabelText('Empresa'), 'company-1')
+    await user.selectOptions(await screen.findByLabelText('Cliente (opcional)'), 'customer-1')
+    await user.selectOptions(screen.getByLabelText('Producto'), 'product-1')
+    await user.selectOptions(await screen.findByLabelText('Variante'), 'variant-1')
+    const submit = screen.getByRole('button', { name: 'Crear borrador' })
+    await user.click(submit)
+    expect(await screen.findByRole('alert')).toHaveTextContent('network error')
+    await user.selectOptions(screen.getByLabelText('Cliente (opcional)'), '')
+    await user.click(submit)
+    expect(await screen.findByRole('alert')).toHaveTextContent('network error')
+    await user.selectOptions(screen.getByLabelText('Cliente (opcional)'), 'customer-1')
+    await user.click(submit)
+
+    await screen.findByText('Borrador creado: order-1')
+    const createCalls = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')
+    const body = createCalls.map(([, init]) => JSON.parse(String(init?.body)))
+    const keys = createCalls.map(
+      ([, init]) => (init?.headers as Record<string, string>)['Idempotency-Key'],
+    )
+    expect(body.map((value) => value.customer_id)).toEqual(['customer-1', null, 'customer-1'])
+    expect(keys[1]).not.toBe(keys[0])
+    expect(keys[2]).not.toBe(keys[1])
     fetchMock.mockRestore()
   })
 

@@ -237,3 +237,49 @@ async def test_inventory_movement_sign_constraint_and_downgrade() -> None:
 
     finally:
         await engine.dispose()
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not TEST_DATABASE_URL, reason="TEST_DATABASE_URL is not configured")
+async def test_order_customer_reference_is_nullable_restrict_and_reversible() -> None:
+    from alembic import command
+
+    config = _alembic_config(TEST_DATABASE_URL)
+    engine = create_async_engine(TEST_DATABASE_URL)
+    try:
+        command.upgrade(config, "head")
+        async with engine.connect() as connection:
+            column = await connection.execute(
+                text(
+                    "SELECT is_nullable FROM information_schema.columns "
+                    "WHERE table_name = 'orders' AND column_name = 'customer_id'"
+                )
+            )
+            fk_action = await connection.scalar(
+                text(
+                    "SELECT rc.delete_rule FROM information_schema.referential_constraints rc "
+                    "WHERE rc.constraint_name = 'fk_orders_customer_id_customers'"
+                )
+            )
+        assert column.scalar_one() == "YES"
+        assert fk_action == "RESTRICT"
+
+        command.downgrade(config, "0018_unique_global_user_roles")
+        async with engine.connect() as connection:
+            removed = await connection.scalar(
+                text(
+                    "SELECT count(*) FROM pg_constraint "
+                    "WHERE conname = 'fk_orders_customer_id_customers'"
+                )
+            )
+            column_count = await connection.scalar(
+                text(
+                    "SELECT count(*) FROM information_schema.columns "
+                    "WHERE table_name = 'orders' AND column_name = 'customer_id'"
+                )
+            )
+        assert removed == 0
+        assert column_count == 0
+        command.upgrade(config, "head")
+    finally:
+        await engine.dispose()

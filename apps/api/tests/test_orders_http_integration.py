@@ -7,6 +7,8 @@ must honour explicit UTC offsets when the range is valid.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
@@ -22,11 +24,20 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from app.core.config import Environment, Settings
 from app.db import models as _models  # noqa: F401
 from app.db.base import Base
-from app.db.models import Company, OperationAuditEvent, Party, Role, User, UserRole
+from app.db.models import (
+    Company,
+    IdempotencyKey,
+    OperationAuditEvent,
+    Party,
+    Role,
+    User,
+    UserRole,
+)
 from app.main import create_app
 from app.modules.bom import models as _bom_models  # noqa: F401
 from app.modules.catalog import models as _catalog_models  # noqa: F401
 from app.modules.catalog.models import CatalogProduct, CatalogVariant, ChannelProduct
+from app.modules.customers.models import Customer
 from app.modules.identity.security import hash_password
 from app.modules.inventory import models as _inventory_models  # noqa: F401
 from app.modules.orders import models as _order_models  # noqa: F401
@@ -447,3 +458,215 @@ async def test_concurrent_deletes_and_audit_failure_retry_are_transactional(
             )
             == 1
         )
+
+
+async def test_create_order_optional_customer_privacy_validation_and_idempotency(
+    orders_http: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+) -> None:
+    client, factory = orders_http
+    auth, owner_id = await _owner_auth(client, factory)
+    async with factory() as session:
+        party = Party(party_type="company", display_name=f"Order customer {uuid4()}")
+        session.add(party)
+        await session.flush()
+        company = Company(party_id=party.id, name=f"Order customer {uuid4()}")
+        product = CatalogProduct(name=f"Order product {uuid4()}", product_type="sellable")
+        customer = Customer(name="Private customer name")
+        deleted_customer = Customer(name="Deleted customer", deleted_at=datetime.now(UTC))
+        session.add_all([company, product, customer, deleted_customer])
+        await session.flush()
+        variant = CatalogVariant(product_id=product.id, sku=str(uuid4()), name="Variant")
+        session.add(variant)
+        await session.flush()
+        session.add(
+            ChannelProduct(
+                variant_id=variant.id, company_id=company.id, channel="pos", is_published=True
+            )
+        )
+        await session.commit()
+        company_id, variant_id = str(company.id), str(variant.id)
+        customer_id, deleted_customer_id = str(customer.id), str(deleted_customer.id)
+
+    url = "/api/v1/orders"
+    base = {
+        "company_id": company_id,
+        "channel": "pos",
+        "items": [{"variant_id": variant_id, "quantity": "1"}],
+    }
+    legacy = await client.post(url, json=base, headers={**auth, "Idempotency-Key": "legacy-order"})
+    assert legacy.status_code == 201, legacy.text
+    assert legacy.json()["customer_id"] is None
+
+    # Model a completed key/response created before migration 0019.
+    async with factory() as session:
+        legacy_key = await session.scalar(
+            select(IdempotencyKey).where(
+                IdempotencyKey.scope == "orders:create",
+                IdempotencyKey.idempotency_key == "legacy-order",
+            )
+        )
+        assert legacy_key is not None and legacy_key.response_body is not None
+        old_request = json.dumps(
+            {"actor_id": str(owner_id), "payload": base},
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=True,
+        )
+        assert (
+            legacy_key.request_fingerprint
+            == hashlib.sha256(old_request.encode("utf-8")).hexdigest()
+        )
+        legacy_key.response_body.pop("customer_id", None)
+        customer = await session.get(Customer, UUID(customer_id))
+        assert customer is not None
+        customer.deleted_at = datetime.now(UTC)
+        publication = await session.scalar(
+            select(ChannelProduct).where(ChannelProduct.variant_id == UUID(variant_id))
+        )
+        assert publication is not None
+        publication.is_published = False
+        await session.commit()
+    legacy_replay = await client.post(
+        url, json=base, headers={**auth, "Idempotency-Key": "legacy-order"}
+    )
+    assert legacy_replay.status_code == 201, legacy_replay.text
+    assert legacy_replay.json()["customer_id"] is None
+    assert legacy_replay.json()["id"] == legacy.json()["id"]
+
+    async with factory() as session:
+        customer = await session.get(Customer, UUID(customer_id))
+        publication = await session.scalar(
+            select(ChannelProduct).where(ChannelProduct.variant_id == UUID(variant_id))
+        )
+        assert customer is not None and publication is not None
+        customer.deleted_at = None
+        publication.is_published = True
+        await session.commit()
+
+    headers = {**auth, "Idempotency-Key": "customer-order"}
+    payload = {**base, "customer_id": customer_id}
+    created = await client.post(url, json=payload, headers=headers)
+    assert created.status_code == 201, created.text
+    assert created.json()["customer_id"] == customer_id
+    assert "Private customer name" not in created.text
+    replay = await client.post(url, json=payload, headers=headers)
+    assert replay.status_code == 201
+    assert replay.json() == created.json()
+    # A completed replay must not revalidate mutable customer/publication state.
+    async with factory() as session:
+        customer = await session.get(Customer, UUID(customer_id))
+        assert customer is not None
+        customer.deleted_at = datetime.now(UTC)
+        publication = await session.scalar(
+            select(ChannelProduct).where(ChannelProduct.variant_id == UUID(variant_id))
+        )
+        assert publication is not None
+        publication.is_published = False
+        await session.commit()
+    after_state_change = await client.post(url, json=payload, headers=headers)
+    assert after_state_change.status_code == 201, after_state_change.text
+    assert after_state_change.json() == created.json()
+    mismatch = await client.post(url, json=base, headers=headers)
+    assert mismatch.status_code == 409
+    other_auth, _ = await _owner_auth(client, factory)
+    other_actor_retry = await client.post(
+        url, json=payload, headers={**other_auth, "Idempotency-Key": "customer-order"}
+    )
+    assert other_actor_retry.status_code == 409
+
+    for invalid_customer_id in (str(uuid4()), deleted_customer_id):
+        rejected = await client.post(
+            url,
+            json={**base, "customer_id": invalid_customer_id},
+            headers={**auth, "Idempotency-Key": f"invalid-{invalid_customer_id}"},
+        )
+        assert rejected.status_code == 422, rejected.text
+
+    async with factory() as session:
+        assert await session.scalar(select(func.count()).select_from(Order)) == 2
+        assert created.json()["created_by"] == str(owner_id)
+
+
+async def test_create_order_serializes_with_customer_soft_delete(
+    orders_http: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+) -> None:
+    import asyncio
+
+    client, factory = orders_http
+    auth, _ = await _owner_auth(client, factory)
+    async with factory() as session:
+        party = Party(party_type="company", display_name=f"Race {uuid4()}")
+        session.add(party)
+        await session.flush()
+        company = Company(party_id=party.id, name=f"Race {uuid4()}")
+        product = CatalogProduct(name=f"Race {uuid4()}", product_type="sellable")
+        customer = Customer(name="Race customer")
+        session.add_all([company, product, customer])
+        await session.flush()
+        variant = CatalogVariant(product_id=product.id, sku=str(uuid4()), name="Race variant")
+        session.add(variant)
+        await session.flush()
+        session.add(
+            ChannelProduct(
+                variant_id=variant.id, company_id=company.id, channel="pos", is_published=True
+            )
+        )
+        await session.commit()
+        customer_id, company_id, variant_id = customer.id, company.id, variant.id
+
+    async with factory() as blocker:
+        await blocker.execute(select(Customer).where(Customer.id == customer_id).with_for_update())
+        deletion = asyncio.create_task(
+            client.delete(f"/api/v1/customers/{customer_id}", headers=auth)
+        )
+        for _ in range(200):
+            async with factory() as observer:
+                waiting = await observer.scalar(
+                    text(
+                        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+                        "AND wait_event_type = 'Lock' AND query ILIKE '%customers.deleted_at%'"
+                    )
+                )
+            if waiting:
+                break
+            await asyncio.sleep(0.01)
+        else:
+            deletion.cancel()
+            pytest.fail("DELETE did not queue on the customer row lock")
+
+        creation = asyncio.create_task(
+            client.post(
+                "/api/v1/orders",
+                json={
+                    "company_id": str(company_id),
+                    "customer_id": str(customer_id),
+                    "channel": "pos",
+                    "items": [{"variant_id": str(variant_id), "quantity": "1"}],
+                },
+                headers={**auth, "Idempotency-Key": "customer-delete-race"},
+            )
+        )
+        try:
+            for _ in range(200):
+                async with factory() as observer:
+                    waiting = await observer.scalar(
+                        text(
+                            "SELECT count(*) FROM pg_stat_activity "
+                            "WHERE datname = current_database() "
+                            "AND wait_event_type = 'Lock' AND query ILIKE '%FROM customers%'"
+                        )
+                    )
+                if waiting:
+                    break
+                await asyncio.sleep(0.01)
+            else:
+                pytest.fail("order creation did not queue on the customer row lock")
+        finally:
+            await blocker.rollback()
+
+        deleted, created = await deletion, await creation
+
+    assert deleted.status_code == 204, deleted.text
+    assert created.status_code == 422, created.text
+    async with factory() as session:
+        assert await session.scalar(select(func.count()).select_from(Order)) == 0
