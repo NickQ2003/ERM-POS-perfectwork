@@ -9,9 +9,9 @@ from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -410,3 +410,85 @@ async def update_order_item_quantity(
     stored_key.completed_at = datetime.now(UTC)
     await session.commit()
     return response
+
+
+@router.delete("/{order_id}/items/{item_id}", status_code=204)
+async def delete_order_item(
+    order_id: UUID,
+    item_id: UUID,
+    idempotency_key: str = Header(
+        ...,
+        alias="Idempotency-Key",
+        min_length=1,
+        max_length=255,
+        pattern=r"^[\x21-\x7e]+$",
+    ),
+    actor: User = Depends(require_global_owner),
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    canonical_request = json.dumps(
+        {
+            "actor_id": str(actor.id),
+            "action": "order_item.deleted",
+            "order_id": str(order_id),
+            "item_id": str(item_id),
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    )
+    fingerprint = hashlib.sha256(canonical_request.encode("utf-8")).hexdigest()
+    scope = "orders:delete-item"
+    await session.execute(
+        insert(IdempotencyKey)
+        .values(scope=scope, idempotency_key=idempotency_key, request_fingerprint=fingerprint)
+        .on_conflict_do_nothing(
+            index_elements=[IdempotencyKey.scope, IdempotencyKey.idempotency_key]
+        )
+    )
+    stored_key = await session.scalar(
+        select(IdempotencyKey)
+        .where(IdempotencyKey.scope == scope, IdempotencyKey.idempotency_key == idempotency_key)
+        .with_for_update()
+    )
+    if stored_key is None:
+        raise HTTPException(500, "Unable to reserve idempotency key")
+    if stored_key.request_fingerprint != fingerprint:
+        raise HTTPException(409, "Idempotency-Key was already used for a different request")
+    if stored_key.response_status is not None:
+        await session.commit()
+        return Response(status_code=stored_key.response_status)
+
+    order = await session.scalar(select(Order).where(Order.id == order_id).with_for_update())
+    if order is None:
+        raise HTTPException(404, "Order not found")
+    if order.status != "draft":
+        raise HTTPException(409, "Only draft orders can be edited")
+    item = await session.scalar(
+        select(OrderItem)
+        .where(OrderItem.id == item_id, OrderItem.order_id == order.id)
+        .with_for_update()
+    )
+    if item is None:
+        raise HTTPException(404, "Order item not found")
+    item_count = await session.scalar(
+        select(func.count()).select_from(OrderItem).where(OrderItem.order_id == order.id)
+    )
+    if item_count is None or item_count <= 1:
+        raise HTTPException(409, "A draft order must contain at least one item")
+
+    await session.delete(item)
+    await session.flush()
+    await record_operation(
+        session,
+        action="order_item.deleted",
+        actor_id=actor.id,
+        resource_type="order_item",
+        resource_id=item.id,
+        company_id=order.company_id,
+    )
+    stored_key.response_status = 204
+    stored_key.response_body = {}
+    stored_key.completed_at = datetime.now(UTC)
+    await session.commit()
+    return Response(status_code=204)

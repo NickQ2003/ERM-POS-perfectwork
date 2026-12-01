@@ -361,4 +361,56 @@ describe('DraftOrdersPage', () => {
     await screen.findByText('variant-1: 2.5')
     fetchMock.mockRestore()
   })
+
+  it('confirms removing a draft line, sends DELETE with retry key, and blocks the last line', async () => {
+    const user = userEvent.setup()
+    let deleteAttempts = 0
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/companies')) return Response.json([{ id: 'company-1', name: 'Tienda' }])
+      if (url.includes('/catalog/products?')) return Response.json(products)
+      if (url.includes('/orders?'))
+        return Response.json([
+          {
+            id: 'order-1',
+            company_id: 'company-1',
+            channel: 'pos',
+            status: 'draft',
+            created_by: 'user-1',
+            created_at: '2026-01-01',
+            items: [
+              { id: 'item-1', variant_id: 'variant-1', quantity: '1' },
+              { id: 'item-2', variant_id: 'variant-2', quantity: '2' },
+            ],
+          },
+        ])
+      if (init?.method === 'DELETE') {
+        deleteAttempts += 1
+        if (deleteAttempts === 1) throw new TypeError('network error')
+        return new Response(null, { status: 204 })
+      }
+      return Response.json([])
+    })
+    renderPage()
+    await user.selectOptions(await screen.findByLabelText('Empresa'), 'company-1')
+    await user.click(await screen.findByRole('button', { name: /quitar artículo variant-1/i }))
+    const dialog = screen.getByRole('alertdialog')
+    expect(dialog).toHaveTextContent(/no confirma una venta/i)
+    expect(dialog).toHaveTextContent(/modifica existencias o pagos/i)
+    await user.click(screen.getByRole('button', { name: 'Quitar línea' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('network error')
+    await user.click(screen.getByRole('button', { name: /quitar artículo variant-1/i }))
+    await user.click(screen.getByRole('button', { name: 'Quitar línea' }))
+    const deleteCalls = fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE')
+    expect(deleteCalls).toHaveLength(2)
+    expect(deleteCalls[0][0]).toBe('/api/v1/orders/order-1/items/item-1')
+    expect((deleteCalls[0][1]?.headers as Record<string, string>)['Idempotency-Key']).toBe(
+      (deleteCalls[1][1]?.headers as Record<string, string>)['Idempotency-Key'],
+    )
+    expect(await screen.findByText(/Artículo quitado del borrador/)).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /quitar artículo variant-2/i }),
+    ).not.toBeInTheDocument()
+    fetchMock.mockRestore()
+  })
 })

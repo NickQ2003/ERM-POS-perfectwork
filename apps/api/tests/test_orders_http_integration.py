@@ -14,21 +14,23 @@ from uuid import UUID, uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.config import Environment, Settings
 from app.db import models as _models  # noqa: F401
 from app.db.base import Base
-from app.db.models import Company, Party, Role, User, UserRole
+from app.db.models import Company, OperationAuditEvent, Party, Role, User, UserRole
 from app.main import create_app
 from app.modules.bom import models as _bom_models  # noqa: F401
 from app.modules.catalog import models as _catalog_models  # noqa: F401
+from app.modules.catalog.models import CatalogProduct, CatalogVariant, ChannelProduct
 from app.modules.identity.security import hash_password
 from app.modules.inventory import models as _inventory_models  # noqa: F401
 from app.modules.orders import models as _order_models  # noqa: F401
-from app.modules.orders.models import Order
+from app.modules.orders.models import Order, OrderItem
 
 pytestmark = pytest.mark.integration
 
@@ -271,3 +273,177 @@ async def test_get_orders_rejects_inverted_date_range(
     )
     assert same_instant.status_code == 200, same_instant.text
     assert [item["id"] for item in same_instant.json()] == order_ids
+
+
+async def _seed_deletable_order(
+    factory: async_sessionmaker[AsyncSession], owner_id: UUID, count: int = 2
+) -> tuple[str, list[str]]:
+    async with factory() as session:
+        party = Party(party_type="company", display_name=f"Delete {uuid4()}")
+        session.add(party)
+        await session.flush()
+        company = Company(party_id=party.id, name=f"Delete {uuid4()}")
+        product = CatalogProduct(name=f"Product {uuid4()}", product_type="sellable")
+        session.add_all([company, product])
+        await session.flush()
+        variants = [
+            CatalogVariant(product_id=product.id, sku=str(uuid4()), name="Variant")
+            for _ in range(count)
+        ]
+        session.add_all(variants)
+        await session.flush()
+        session.add_all(
+            [
+                ChannelProduct(
+                    variant_id=v.id, company_id=company.id, channel="pos", is_published=True
+                )
+                for v in variants
+            ]
+        )
+        order = Order(company_id=company.id, channel="pos", status="draft", created_by=owner_id)
+        session.add(order)
+        await session.flush()
+        items = [OrderItem(order_id=order.id, variant_id=v.id, quantity=1) for v in variants]
+        session.add_all(items)
+        await session.commit()
+        return str(order.id), [str(item.id) for item in items]
+
+
+async def test_delete_order_line_authorization_replay_conflicts_and_last_line(
+    orders_http: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+) -> None:
+    client, factory = orders_http
+    auth, owner_id = await _owner_auth(client, factory)
+    order_id, item_ids = await _seed_deletable_order(factory, owner_id)
+    url = f"/api/v1/orders/{order_id}/items/{item_ids[0]}"
+    assert (
+        await client.delete(url, headers={"Idempotency-Key": "missing-auth"})
+    ).status_code == 401
+
+    async with factory() as session:
+        staff = User(email=f"staff-{uuid4()}@example.test", password_hash=hash_password(PASSWORD))
+        session.add(staff)
+        await session.commit()
+    login = await client.post(
+        "/api/v1/auth/login", json={"email": staff.email, "password": PASSWORD}
+    )
+    assert login.status_code == 200
+    staff_auth = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    assert (
+        await client.delete(url, headers={**staff_auth, "Idempotency-Key": "forbidden"})
+    ).status_code == 403
+
+    headers = {**auth, "Idempotency-Key": "delete-one"}
+    assert (await client.delete(url, headers=headers)).status_code == 204
+    assert (await client.delete(url, headers=headers)).status_code == 204
+    async with factory() as session:
+        assert (
+            await session.scalar(
+                select(func.count())
+                .select_from(OperationAuditEvent)
+                .where(
+                    OperationAuditEvent.action == "order_item.deleted",
+                    OperationAuditEvent.resource_id == UUID(item_ids[0]),
+                )
+            )
+            == 1
+        )
+        assert await session.scalar(text("SELECT count(*) FROM inventory_movements")) == 0
+        assert await session.scalar(text("SELECT count(*) FROM cash_sessions")) == 0
+    other_auth, _ = await _owner_auth(client, factory)
+    same_key_other_actor = await client.delete(
+        f"/api/v1/orders/{order_id}/items/{item_ids[1]}",
+        headers={**other_auth, "Idempotency-Key": "delete-one"},
+    )
+    assert same_key_other_actor.status_code == 409
+    same_key_other_op = await client.delete(
+        f"/api/v1/orders/{order_id}/items/{item_ids[1]}",
+        headers={**auth, "Idempotency-Key": "delete-one"},
+    )
+    assert same_key_other_op.status_code == 409
+    last = await client.delete(
+        f"/api/v1/orders/{order_id}/items/{item_ids[1]}",
+        headers={**auth, "Idempotency-Key": "delete-last"},
+    )
+    assert last.status_code == 409
+
+
+async def test_concurrent_deletes_and_audit_failure_retry_are_transactional(
+    orders_http: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+) -> None:
+    import asyncio
+
+    client, factory = orders_http
+    auth, owner_id = await _owner_auth(client, factory)
+    order_id, item_ids = await _seed_deletable_order(factory, owner_id, 2)
+    responses = await asyncio.gather(
+        *[
+            client.delete(
+                f"/api/v1/orders/{order_id}/items/{item_id}",
+                headers={**auth, "Idempotency-Key": f"concurrent-{item_id}"},
+            )
+            for item_id in item_ids[:2]
+        ]
+    )
+    assert sorted(response.status_code for response in responses) == [204, 409]
+    async with factory() as session:
+        assert await session.scalar(select(func.count()).select_from(OrderItem)) == 1
+    audit_order, audit_items = await _seed_deletable_order(factory, owner_id, 3)
+    async with factory() as session:
+        await session.execute(
+            text(
+                "CREATE FUNCTION reject_delete_audit() RETURNS trigger LANGUAGE plpgsql AS $$ "
+                "BEGIN IF NEW.action = 'order_item.deleted' THEN "
+                "RAISE EXCEPTION 'audit unavailable'; "
+                "END IF; RETURN NEW; END $$"
+            )
+        )
+        await session.execute(
+            text(
+                "CREATE TRIGGER reject_delete_audit BEFORE INSERT ON operation_audit_events "
+                "FOR EACH ROW EXECUTE FUNCTION reject_delete_audit()"
+            )
+        )
+        await session.commit()
+    url = f"/api/v1/orders/{audit_order}/items/{audit_items[0]}"
+    headers = {**auth, "Idempotency-Key": "audit-retry"}
+    with pytest.raises(DBAPIError):
+        await client.delete(url, headers=headers)
+    async with factory() as session:
+        assert (
+            await session.scalar(
+                select(func.count()).select_from(OrderItem).where(OrderItem.order_id == audit_order)
+            )
+            == 3
+        )
+        assert (
+            await session.scalar(
+                select(func.count())
+                .select_from(OperationAuditEvent)
+                .where(
+                    OperationAuditEvent.action == "order_item.deleted",
+                    OperationAuditEvent.resource_id == UUID(audit_items[0]),
+                )
+            )
+            == 0
+        )
+        assert await session.scalar(text("SELECT count(*) FROM inventory_movements")) == 0
+        assert await session.scalar(text("SELECT count(*) FROM cash_sessions")) == 0
+        await session.execute(text("DROP TRIGGER reject_delete_audit ON operation_audit_events"))
+        await session.execute(text("DROP FUNCTION reject_delete_audit()"))
+        await session.commit()
+    # Retry with the same key succeeds: failed transaction did not persist the key or delete.
+    retried = await client.delete(url, headers=headers)
+    assert retried.status_code == 204, retried.text
+    async with factory() as session:
+        assert (
+            await session.scalar(
+                select(func.count())
+                .select_from(OperationAuditEvent)
+                .where(
+                    OperationAuditEvent.action == "order_item.deleted",
+                    OperationAuditEvent.resource_id == UUID(audit_items[0]),
+                )
+            )
+            == 1
+        )

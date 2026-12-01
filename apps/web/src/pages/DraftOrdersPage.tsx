@@ -19,6 +19,7 @@ type Line = { variant_id: string; quantity: string }
 type Channel = 'pos' | 'perfectwork_web' | 'supercupos_web'
 type QuantityEdit = { orderId: string; itemId: string; quantity: string }
 type AddItemDraft = { orderId: string; variantId: string; quantity: string }
+type RemoveItemDraft = { orderId: string; itemId: string; variantId: string }
 
 const channels: Channel[] = ['pos', 'perfectwork_web', 'supercupos_web']
 
@@ -47,12 +48,16 @@ export function DraftOrdersPage() {
   const [addItemDraft, setAddItemDraft] = useState<AddItemDraft | null>(null)
   const [addingItem, setAddingItem] = useState(false)
   const [addItemError, setAddItemError] = useState('')
+  const [removeItemDraft, setRemoveItemDraft] = useState<RemoveItemDraft | null>(null)
+  const [removingItemId, setRemovingItemId] = useState('')
   const addItemInFlight = useRef(false)
   const pendingCreate = useRef<{ body: string; key: string } | null>(null)
   const createInFlight = useRef(false)
   const pendingQuantityEdit = useRef<{ fingerprint: string; key: string } | null>(null)
   const quantityEditInFlight = useRef(false)
   const pendingAddItem = useRef<{ fingerprint: string; key: string } | null>(null)
+  const pendingRemoveItem = useRef<{ fingerprint: string; key: string } | null>(null)
+  const removeItemInFlight = useRef(false)
 
   const request = useCallback(
     <T,>(path: string, init: RequestInit = {}) => authenticatedRequest<T>(path, init),
@@ -277,6 +282,40 @@ export function DraftOrdersPage() {
     }
   }
 
+  async function removeDraftItem() {
+    if (!removeItemDraft || removeItemInFlight.current) return
+    setError('')
+    const fingerprint = JSON.stringify([user?.id, removeItemDraft.orderId, removeItemDraft.itemId])
+    if (pendingRemoveItem.current?.fingerprint !== fingerprint) {
+      pendingRemoveItem.current = { fingerprint, key: crypto.randomUUID() }
+    }
+    removeItemInFlight.current = true
+    setRemovingItemId(removeItemDraft.itemId)
+    try {
+      await request<null>(`/orders/${removeItemDraft.orderId}/items/${removeItemDraft.itemId}`, {
+        method: 'DELETE',
+        headers: { 'Idempotency-Key': pendingRemoveItem.current.key },
+      })
+      pendingRemoveItem.current = null
+      setOrders((current) =>
+        current.map((order) =>
+          order.id === removeItemDraft.orderId
+            ? { ...order, items: order.items.filter((item) => item.id !== removeItemDraft.itemId) }
+            : order,
+        ),
+      )
+      setMessage(`Artículo quitado del borrador ${removeItemDraft.orderId}.`)
+      setRemoveItemDraft(null)
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : 'No se pudo quitar el artículo del borrador.',
+      )
+    } finally {
+      removeItemInFlight.current = false
+      setRemovingItemId('')
+    }
+  }
+
   return (
     <div className="page">
       <header className="page-header">
@@ -299,6 +338,37 @@ export function DraftOrdersPage() {
         <p className="notice" role="status">
           {message}
         </p>
+      )}
+      {removeItemDraft && (
+        <section
+          className="panel"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="remove-item-heading"
+          aria-describedby="remove-item-description"
+        >
+          <h2 id="remove-item-heading">¿Quitar este artículo del borrador?</h2>
+          <p id="remove-item-description">
+            Se quitará el artículo {removeItemDraft.variantId}. Esta acción no confirma una venta ni
+            modifica existencias o pagos.
+          </p>
+          <div className="identity-actions">
+            <button
+              type="button"
+              onClick={() => setRemoveItemDraft(null)}
+              disabled={Boolean(removingItemId)}
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={() => void removeDraftItem()}
+              disabled={Boolean(removingItemId)}
+            >
+              {removingItemId ? 'Quitando…' : 'Quitar línea'}
+            </button>
+          </div>
+        </section>
       )}
       <section className="panel" aria-labelledby="create-draft-heading">
         <h2 id="create-draft-heading">Crear borrador</h2>
@@ -546,6 +616,24 @@ export function DraftOrdersPage() {
                             ) : (
                               <>
                                 {item.variant_id}: {item.quantity}{' '}
+                                {order.status === 'draft' && order.items.length > 1 && (
+                                  <button
+                                    type="button"
+                                    aria-label={`Quitar artículo ${item.variant_id} del borrador`}
+                                    disabled={Boolean(removingItemId)}
+                                    onClick={() => {
+                                      setError('')
+                                      setMessage('')
+                                      setRemoveItemDraft({
+                                        orderId: order.id,
+                                        itemId: item.id,
+                                        variantId: item.variant_id,
+                                      })
+                                    }}
+                                  >
+                                    Quitar artículo
+                                  </button>
+                                )}
                                 {order.status === 'draft' && (
                                   <button
                                     type="button"
