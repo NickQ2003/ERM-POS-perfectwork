@@ -742,6 +742,40 @@ async def test_scoped_role_grants_reject_unknown_companies_and_unsupported_stage
     assert unsupported_stage.status_code == 422
 
 
+async def test_concurrent_global_role_grants_return_one_conflict(
+    identity_http: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+) -> None:
+    client, factory = identity_http
+    auth = await _owner_auth(client, factory)
+    user = await _create_user(
+        factory, f"concurrent-role-{uuid4()}@example.test", "integration-test-password"
+    )
+    async with factory() as session:
+        role = await session.scalar(select(Role).where(Role.name == "owner"))
+        assert role is not None
+
+    url = f"/api/v1/users/{user.id}/roles"
+    payload = {"role_id": str(role.id), "scope_type": "global"}
+    responses = await asyncio.gather(
+        client.post(url, headers=auth, json=payload),
+        client.post(url, headers=auth, json=payload),
+    )
+
+    assert sorted(response.status_code for response in responses) == [201, 409]
+    async with factory() as session:
+        assignments = await session.scalar(
+            select(func.count())
+            .select_from(UserRole)
+            .where(
+                UserRole.user_id == user.id,
+                UserRole.role_id == role.id,
+                UserRole.scope_type == "global",
+                UserRole.scope_id.is_(None),
+            )
+        )
+    assert assignments == 1
+
+
 async def test_non_owner_cannot_grant_role_or_reset_another_password(
     identity_http: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
 ) -> None:

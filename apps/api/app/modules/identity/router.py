@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import AuthSession, Company, Permission, Role, RolePermission, User, UserRole
@@ -454,7 +455,14 @@ async def assign_user_role(
         user_id=user.id, role_id=role.id, scope_type=payload.scope_type, scope_id=payload.scope_id
     )
     session.add(assignment)
-    await session.flush()
+    try:
+        await session.flush()
+    except IntegrityError as error:
+        original = getattr(error, "orig", None)
+        diagnostic = getattr(original, "diag", None)
+        if getattr(diagnostic, "constraint_name", None) == "uq_user_roles_null_scope":
+            raise HTTPException(409, "Role assignment already exists") from error
+        raise
     return {
         "id": str(assignment.id),
         "user_id": str(user.id),

@@ -91,6 +91,89 @@ async def test_migration_creates_expected_tables() -> None:
 
 @pytest.mark.integration
 @pytest.mark.skipif(not TEST_DATABASE_URL, reason="TEST_DATABASE_URL is not configured")
+async def test_user_role_null_scope_index_upgrade_and_downgrade() -> None:
+    from alembic import command
+
+    config = _alembic_config(TEST_DATABASE_URL)
+    command.upgrade(config, "head")
+    engine = create_async_engine(TEST_DATABASE_URL)
+    try:
+        command.downgrade(config, "0017_customers")
+        async with engine.connect() as connection:
+            downgraded = await connection.scalar(
+                text("SELECT to_regclass('uq_user_roles_null_scope')")
+            )
+        assert downgraded is None
+        command.upgrade(config, "head")
+        async with engine.connect() as connection:
+            index_definition = await connection.scalar(
+                text(
+                    "SELECT indexdef FROM pg_indexes "
+                    "WHERE indexname = 'uq_user_roles_null_scope'"
+                )
+            )
+        assert index_definition is not None
+        assert "UNIQUE" in index_definition
+        assert "WHERE (scope_id IS NULL)" in index_definition
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not TEST_DATABASE_URL, reason="TEST_DATABASE_URL is not configured")
+async def test_user_role_migration_aborts_without_changing_existing_duplicates() -> None:
+    from alembic import command
+
+    config = _alembic_config(TEST_DATABASE_URL)
+    command.upgrade(config, "head")
+    command.downgrade(config, "0017_customers")
+    engine = create_async_engine(TEST_DATABASE_URL)
+    user_id, role_id = uuid4(), uuid4()
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "INSERT INTO users (id, email, password_hash, is_active) "
+                    "VALUES (:id, :email, 'not-a-password', true)"
+                ),
+                {"id": user_id, "email": f"migration-{user_id}@example.test"},
+            )
+            await connection.execute(
+                text("INSERT INTO roles (id, name, is_system) VALUES (:id, :name, false)"),
+                {"id": role_id, "name": f"migration-{role_id}"},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO user_roles (id, user_id, role_id, scope_type, scope_id) "
+                    "VALUES (:id, :user, :role, 'global', NULL)"
+                ),
+                [{"id": uuid4(), "user": user_id, "role": role_id} for _ in range(2)],
+            )
+
+        with pytest.raises(RuntimeError, match="duplicate user_roles rows"):
+            command.upgrade(config, "head")
+
+        async with engine.connect() as connection:
+            count = await connection.scalar(
+                text("SELECT count(*) FROM user_roles WHERE user_id = :user AND role_id = :role"),
+                {"user": user_id, "role": role_id},
+            )
+            version = await connection.scalar(text("SELECT version_num FROM alembic_version"))
+        assert count == 2
+        assert version == "0017_customers"
+    finally:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("DELETE FROM user_roles WHERE user_id = :user"), {"user": user_id}
+            )
+            await connection.execute(text("DELETE FROM users WHERE id = :user"), {"user": user_id})
+            await connection.execute(text("DELETE FROM roles WHERE id = :role"), {"role": role_id})
+        await engine.dispose()
+    command.upgrade(config, "head")
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not TEST_DATABASE_URL, reason="TEST_DATABASE_URL is not configured")
 async def test_inventory_movement_sign_constraint_and_downgrade() -> None:
     from alembic import command
     from sqlalchemy.exc import IntegrityError
