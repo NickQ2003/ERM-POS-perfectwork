@@ -6,7 +6,37 @@ type Product = { id: string; name: string }
 type Variant = { id: string; sku: string; name: string }
 type Owner = { id: string; display_name: string }
 type Location = { id: string; name: string }
-type Page<T> = { data: T[] }
+type Page<T> = { data: T[]; total: number; page: number; page_size: number }
+const CATALOG_PAGE_SIZE = 100
+const MAX_CATALOG_PAGES = 100
+
+async function loadCatalogItems<T>(request: <R>(path: string) => Promise<R>, path: string) {
+  const items: T[] = []
+  let pageNumber = 1
+  let total = Number.POSITIVE_INFINITY
+  while (items.length < total) {
+    if (pageNumber > MAX_CATALOG_PAGES)
+      throw new Error('La lista supera el límite de carga permitido.')
+    const result = await request<Page<T>>(
+      `${path}?page=${pageNumber}&page_size=${CATALOG_PAGE_SIZE}`,
+    )
+    if (
+      !Array.isArray(result.data) ||
+      !Number.isSafeInteger(result.total) ||
+      result.total < 0 ||
+      result.page !== pageNumber ||
+      !Number.isSafeInteger(result.page_size) ||
+      result.page_size < 1
+    )
+      throw new Error('La respuesta de paginación del catálogo no es válida.')
+    items.push(...result.data)
+    total = result.total
+    if (!result.data.length && items.length < total)
+      throw new Error('La respuesta del catálogo no avanzó a la página siguiente.')
+    pageNumber += 1
+  }
+  return items
+}
 type Availability = {
   physical: string
   reserved: string | null
@@ -34,6 +64,7 @@ export function InventoryPage() {
   const { request: authenticatedRequest } = useAuth()
   const [products, setProducts] = useState<Product[]>([])
   const [variants, setVariants] = useState<Variant[]>([])
+  const [variantsLoading, setVariantsLoading] = useState(false)
   const [owners, setOwners] = useState<Owner[]>([])
   const [locations, setLocations] = useState<Location[]>([])
   const [productId, setProductId] = useState('')
@@ -75,8 +106,8 @@ export function InventoryPage() {
     void Promise.all([
       loadReferences('/inventory/owners', setOwners),
       loadReferences('/inventory/locations', setLocations),
-      request<Page<Product>>('/catalog/products?page=1&page_size=100').then((result) => {
-        if (active) setProducts(result.data)
+      loadCatalogItems<Product>(request, '/catalog/products').then((items) => {
+        if (active) setProducts(items)
       }),
     ])
       .catch((reason) => {
@@ -101,15 +132,18 @@ export function InventoryPage() {
       return () => {
         active = false
       }
-    void request<Page<Variant>>(`/catalog/products/${productId}/variants?page=1&page_size=100`)
-      .then((result) => {
-        if (active) setVariants(result.data)
+    void loadCatalogItems<Variant>(request, `/catalog/products/${productId}/variants`)
+      .then((items) => {
+        if (active) setVariants(items)
       })
       .catch((reason) => {
         if (active)
           setError(
             reason instanceof Error ? reason.message : 'No se pudieron cargar las variantes.',
           )
+      })
+      .finally(() => {
+        if (active) setVariantsLoading(false)
       })
     return () => {
       active = false
@@ -287,9 +321,11 @@ export function InventoryPage() {
                 setProductId(event.target.value)
                 setVariants([])
                 setVariantId('')
+                setVariantsLoading(Boolean(event.target.value))
+                setError('')
               }}
             >
-              <option value="">Seleccionar…</option>
+              <option value="">{variantsLoading ? 'Cargando variantes…' : 'Seleccionar…'}</option>
               {products.map((product) => (
                 <option key={product.id} value={product.id}>
                   {product.name}
@@ -305,7 +341,7 @@ export function InventoryPage() {
                 clearStockResults()
                 setVariantId(event.target.value)
               }}
-              disabled={!productId}
+              disabled={!productId || variantsLoading}
             >
               <option value="">Seleccionar…</option>
               {variants.map((variant) => (

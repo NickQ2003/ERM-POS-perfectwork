@@ -43,8 +43,13 @@ function renderPage() {
   )
 }
 
-const products = { data: [{ id: 'product-1', name: 'Camisa' }] }
-const variants = { data: [{ id: 'variant-1', sku: 'SKU-1', name: 'Azul' }] }
+const products = { data: [{ id: 'product-1', name: 'Camisa' }], total: 1, page: 1, page_size: 100 }
+const variants = {
+  data: [{ id: 'variant-1', sku: 'SKU-1', name: 'Azul' }],
+  total: 1,
+  page: 1,
+  page_size: 100,
+}
 const owners = [{ id: 'party-1', display_name: 'Persona natural' }]
 const locations = [
   { id: 'location-1', name: 'Almacén central' },
@@ -332,7 +337,8 @@ describe('InventoryPage', () => {
         return url.includes('offset=0') ? Response.json(owners) : Response.json([])
       }
       if (url.includes('/inventory/locations?')) return Response.json([])
-      if (url.includes('/catalog/products?')) return Response.json({ data: [] })
+      if (url.includes('/catalog/products?'))
+        return Response.json({ data: [], total: 0, page: 1, page_size: 100 })
       throw new Error(`Unexpected ${url}`)
     })
     renderPage()
@@ -342,6 +348,106 @@ describe('InventoryPage', () => {
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining('/inventory/owners?limit=100&offset=0'),
       expect.anything(),
+    )
+  })
+
+  it('carga todas las páginas de productos y variantes según total', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.includes('/inventory/owners?')) return Response.json(owners)
+      if (url.includes('/inventory/locations?')) return Response.json(locations)
+      if (url.includes('/catalog/products?')) {
+        const page = new URL(url, 'http://localhost').searchParams.get('page')
+        return page === '1'
+          ? Response.json({
+              data: [{ id: 'p1', name: 'Primero' }],
+              total: 2,
+              page: 1,
+              page_size: 1,
+            })
+          : Response.json({
+              data: [{ id: 'p2', name: 'Segundo' }],
+              total: 2,
+              page: 2,
+              page_size: 1,
+            })
+      }
+      if (url.includes('/variants?')) {
+        const page = new URL(url, 'http://localhost').searchParams.get('page')
+        return page === '1'
+          ? Response.json({
+              data: [{ id: 'v1', sku: 'SKU-1', name: 'Uno' }],
+              total: 2,
+              page: 1,
+              page_size: 1,
+            })
+          : Response.json({
+              data: [{ id: 'v2', sku: 'SKU-2', name: 'Dos' }],
+              total: 2,
+              page: 2,
+              page_size: 1,
+            })
+      }
+      throw new Error(`Unexpected ${url}`)
+    })
+    renderPage()
+    await user.selectOptions(await screen.findByLabelText('Producto'), 'p2')
+    expect(await screen.findByRole('option', { name: 'SKU-2 — Dos' })).toBeInTheDocument()
+  })
+
+  it('ignora páginas de variantes que llegan tarde tras cambiar de producto', async () => {
+    const user = userEvent.setup()
+    let finishOld!: (response: Response) => void
+    let oldStarted!: () => void
+    const started = new Promise<void>((resolve) => {
+      oldStarted = resolve
+    })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.includes('/inventory/owners?')) return Response.json(owners)
+      if (url.includes('/inventory/locations?')) return Response.json(locations)
+      if (url.includes('/catalog/products?'))
+        return Response.json({
+          data: [
+            { id: 'p1', name: 'Uno' },
+            { id: 'p2', name: 'Dos' },
+          ],
+          total: 2,
+          page: 1,
+          page_size: 100,
+        })
+      if (url.includes('/variants?')) {
+        if (url.includes('/p1/')) {
+          oldStarted()
+          return new Promise<Response>((resolve) => {
+            finishOld = resolve
+          })
+        }
+        return Response.json({
+          data: [{ id: 'v2', sku: 'SKU-2', name: 'Dos' }],
+          total: 1,
+          page: 1,
+          page_size: 100,
+        })
+      }
+      throw new Error(`Unexpected ${url}`)
+    })
+    renderPage()
+    await user.selectOptions(await screen.findByLabelText('Producto'), 'p1')
+    await started
+    await user.selectOptions(screen.getByLabelText('Producto'), 'p2')
+    expect(await screen.findByRole('option', { name: 'SKU-2 — Dos' })).toBeInTheDocument()
+    finishOld(
+      Response.json({
+        data: [{ id: 'v1', sku: 'SKU-1', name: 'Uno' }],
+        total: 1,
+        page: 1,
+        page_size: 100,
+      }),
+    )
+    await waitFor(() =>
+      expect(screen.queryByRole('option', { name: 'SKU-1 — Uno' })).not.toBeInTheDocument(),
     )
   })
 })
