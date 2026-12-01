@@ -17,6 +17,13 @@ export type AdminModule = {
  */
 export const adminModules: AdminModule[] = [
   {
+    path: 'clientes',
+    label: 'Clientes',
+    title: 'Clientes',
+    summary: 'Directorio global de clientes, independiente de pedidos y empresas.',
+    plannedIn: 'Disponible',
+  },
+  {
     path: 'bom',
     label: 'Recetas BOM',
     title: 'Recetas BOM',

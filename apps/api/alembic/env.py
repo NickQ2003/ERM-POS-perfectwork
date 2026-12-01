@@ -16,6 +16,7 @@ from app.db.base import Base
 from app.db.test_database_guard import validate_migration_database
 from app.modules.bom import models as bom_models  # noqa: F401
 from app.modules.cash import models as cash_models  # noqa: F401
+from app.modules.customers import models as customer_models  # noqa: F401
 from app.modules.catalog import models as catalog_models  # noqa: F401
 from app.modules.inventory import models as inventory_models  # noqa: F401
 from app.modules.workflows import models as workflow_models  # noqa: F401

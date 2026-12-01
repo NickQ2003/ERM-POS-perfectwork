@@ -14,6 +14,7 @@ from app.modules.audit_router import router as audit_router
 from app.modules.bom.router import router as bom_router
 from app.modules.cash.router import router as cash_router
 from app.modules.catalog.router import router as catalog_router
+from app.modules.customers.router import router as customers_router
 from app.modules.entities.router import router as entities_router
 from app.modules.identity.router import router as identity_router
 from app.modules.inventory.router import router as inventory_router
@@ -26,6 +27,7 @@ api_router.include_router(entities_router)
 api_router.include_router(catalog_router)
 api_router.include_router(bom_router)
 api_router.include_router(cash_router)
+api_router.include_router(customers_router)
 api_router.include_router(audit_router)
 api_router.include_router(inventory_router)
 api_router.include_router(orders_router)

@@ -41,6 +41,9 @@ const ConfigurationPage = lazy(() =>
 const CatalogPage = lazy(() =>
   import('../pages/CatalogPage').then((module) => ({ default: module.CatalogPage })),
 )
+const CustomersPage = lazy(() =>
+  import('../pages/CustomersPage').then((module) => ({ default: module.CustomersPage })),
+)
 
 function RouteFallback() {
   return (
@@ -91,6 +94,8 @@ export const routes: RouteObject[] = [
                 <ConfigurationPage />
               ) : module.path === 'catalogo' ? (
                 <CatalogPage />
+              ) : module.path === 'clientes' ? (
+                <CustomersPage />
               ) : (
                 <ModulePage module={module} />
               ),
