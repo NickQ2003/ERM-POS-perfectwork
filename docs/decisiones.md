@@ -4,6 +4,12 @@ Este registro distingue restricciones explícitas de decisiones aprobadas. El co
 
 ## Fundación técnica observada (estado de código)
 
+### Requisito confirmado: precios de las tiendas virtuales
+
+- Las tiendas **mayorista** y **minorista** consultarán el mismo inventario físico. Para una misma variante, cada tienda tendrá su propio precio, configurado por separado.
+- El precio se resuelve por variante, empresa vendedora y canal; la disponibilidad se consulta en el inventario compartido, sin duplicar saldos por tienda. Un pedido confirmado conserva el precio de su canal como dato histórico.
+- Queda por confirmar qué empresa y canal existentes corresponden a cada tienda. No se presupone una correspondencia con PerfectWork o Supercupos ni se cambia el canal POS.
+
 | Área | Evidencia en repositorio | Límite actual |
 |---|---|---|
 | Frontend | React 19, TypeScript, Vite y React Router; pantallas de identidad, catálogo, inventario y flujos borrador. Workflows/BOM y caja son experimentales. | UI experimental/parcial; no equivale a flujos aprobados para operación. |
