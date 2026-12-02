@@ -8,7 +8,8 @@ Este registro distingue restricciones explícitas de decisiones aprobadas. El co
 
 - Las tiendas **mayorista** y **minorista** consultarán el mismo inventario físico. Para una misma variante, cada tienda tendrá su propio precio, configurado por separado.
 - El precio se resuelve por variante, empresa vendedora y canal; la disponibilidad se consulta en el inventario compartido, sin duplicar saldos por tienda. Un pedido confirmado conserva el precio de su canal como dato histórico.
-- Queda por confirmar qué empresa y canal existentes corresponden a cada tienda. No se presupone una correspondencia con PerfectWork o Supercupos ni se cambia el canal POS.
+- **Supercupos es la tienda mayorista** (`supercupos_web`) y **PerfectWork es la tienda minorista** (`perfectwork_web`). El canal POS mantiene su configuración independiente.
+- El administrador gestionará los dos precios y las imágenes desde la ficha administrativa del producto. Los precios se configuran por variante y canal; esto no implica duplicar productos ni inventario. El proveedor de almacenamiento y las reglas de publicación de imágenes aún no están definidos.
 
 | Área | Evidencia en repositorio | Límite actual |
 |---|---|---|
