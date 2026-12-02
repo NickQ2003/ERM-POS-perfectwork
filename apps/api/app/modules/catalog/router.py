@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import warnings
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from decimal import Decimal
+from io import BytesIO
 from typing import cast
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.responses import StreamingResponse
 
 from app.db.models import Role, User, UserRole
 from app.db.session import get_session
@@ -22,6 +26,7 @@ from app.modules.catalog.models import (
     CatalogCategory,
     CatalogProduct,
     CatalogProductCategory,
+    CatalogProductMedia,
     CatalogVariant,
     ChannelPrice,
     ChannelProduct,
@@ -29,6 +34,66 @@ from app.modules.catalog.models import (
 from app.modules.identity.router import current_user
 
 router = APIRouter(prefix="/catalog", tags=["catalog"])
+MAX_MEDIA_BYTES = 5 * 1024 * 1024
+MAX_IMAGE_PIXELS = 40_000_000
+MAX_IMAGE_EDGE = 12_000
+
+
+async def _read_bounded_image(request: Request) -> bytes:
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > MAX_MEDIA_BYTES:
+            raise HTTPException(413, "Image exceeds the 5 MiB limit")
+        body.extend(chunk)
+    if not body:
+        raise HTTPException(422, "Image body cannot be empty")
+    return bytes(body)
+
+
+def _validate_and_reencode_image(data: bytes, content_type: str) -> bytes:
+    from PIL import Image, ImageOps, UnidentifiedImageError
+
+    expected_format = {"image/jpeg": "JPEG", "image/png": "PNG"}[content_type]
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(BytesIO(data), formats=["JPEG", "PNG"]) as image:
+                if image.format != expected_format or getattr(image, "n_frames", 1) != 1:
+                    raise HTTPException(415, "Image content does not match its supported type")
+                width, height = image.size
+                if (
+                    width < 1
+                    or height < 1
+                    or width > MAX_IMAGE_EDGE
+                    or height > MAX_IMAGE_EDGE
+                    or width * height > MAX_IMAGE_PIXELS
+                ):
+                    raise HTTPException(422, "Image dimensions exceed the supported limits")
+                image.verify()
+            with Image.open(BytesIO(data), formats=[expected_format]) as image:
+                image.load()
+                normalized = ImageOps.exif_transpose(image)
+                if expected_format == "JPEG":
+                    normalized = normalized.convert("RGB")
+                elif normalized.mode not in ("RGB", "RGBA"):
+                    normalized = normalized.convert("RGBA")
+                output = BytesIO()
+                normalized.save(output, format=expected_format, optimize=True)
+                result = output.getvalue()
+    except HTTPException:
+        raise
+    except (
+        Image.DecompressionBombError,
+        UnidentifiedImageError,
+        OSError,
+        SyntaxError,
+        ValueError,
+        Warning,
+    ) as error:
+        raise HTTPException(422, "Image cannot be decoded safely") from error
+    if len(result) > MAX_MEDIA_BYTES:
+        raise HTTPException(422, "Re-encoded image exceeds the 5 MiB limit")
+    return result
 
 
 async def _lock_price_scope(
@@ -182,6 +247,101 @@ def _definition_router(
 
 router.include_router(_definition_router("categories", CatalogCategory))
 router.include_router(_definition_router("attributes", CatalogAttribute))
+
+
+@router.post("/products/{product_id}/media", status_code=201)
+async def create_product_media(
+    product_id: UUID,
+    request: Request,
+    _: User = Depends(require_global_owner),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, str]:
+    content_type = request.headers.get("content-type", "").lower()
+    if content_type not in {"image/jpeg", "image/png"}:
+        raise HTTPException(415, "Only image/jpeg and image/png are supported")
+    source = await _read_bounded_image(request)
+    data = _validate_and_reencode_image(source, content_type)
+    product = await session.scalar(
+        select(CatalogProduct).where(CatalogProduct.id == product_id).with_for_update()
+    )
+    if product is None or product.deleted_at is not None or not product.is_active:
+        raise HTTPException(404, "Active product not found")
+    media = CatalogProductMedia(product_id=product_id, content_type=content_type, data=data)
+    session.add(media)
+    await session.flush()
+    return {"id": str(media.id), "content_type": media.content_type}
+
+
+@router.get("/products/{product_id}/media")
+async def list_product_media(
+    product_id: UUID,
+    _: User = Depends(require_global_owner),
+    session: AsyncSession = Depends(get_session),
+) -> list[dict[str, str]]:
+    product = await session.get(CatalogProduct, product_id)
+    if product is None or product.deleted_at is not None:
+        raise HTTPException(404, "Product not found")
+    media_items = await session.scalars(
+        select(CatalogProductMedia)
+        .where(
+            CatalogProductMedia.product_id == product_id,
+            CatalogProductMedia.deleted_at.is_(None),
+        )
+        .order_by(CatalogProductMedia.created_at, CatalogProductMedia.id)
+    )
+    return [{"id": str(media.id), "content_type": media.content_type} for media in media_items]
+
+
+@router.get("/products/{product_id}/media/{media_id}/content")
+async def get_product_media_content(
+    product_id: UUID,
+    media_id: UUID,
+    _: User = Depends(require_global_owner),
+    session: AsyncSession = Depends(get_session),
+) -> StreamingResponse:
+    media = await session.scalar(
+        select(CatalogProductMedia).where(
+            CatalogProductMedia.id == media_id,
+            CatalogProductMedia.product_id == product_id,
+            CatalogProductMedia.deleted_at.is_(None),
+            CatalogProductMedia.data.is_not(None),
+        )
+    )
+    if media is None:
+        raise HTTPException(404, "Media not found")
+    data = media.data
+
+    def chunks() -> Iterator[bytes]:
+        for offset in range(0, len(data), 64 * 1024):
+            yield data[offset : offset + 64 * 1024]
+
+    return StreamingResponse(
+        chunks(),
+        media_type=media.content_type,
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.delete("/products/{product_id}/media/{media_id}", status_code=204, response_class=Response)
+async def delete_product_media(
+    product_id: UUID,
+    media_id: UUID,
+    _: User = Depends(require_global_owner),
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    media = await session.scalar(
+        select(CatalogProductMedia)
+        .where(
+            CatalogProductMedia.id == media_id,
+            CatalogProductMedia.product_id == product_id,
+            CatalogProductMedia.deleted_at.is_(None),
+        )
+        .with_for_update()
+    )
+    if media is None:
+        raise HTTPException(404, "Media not found")
+    media.deleted_at = datetime.now(UTC)
+    return Response(status_code=204)
 
 
 @router.put("/products/{product_id}/categories/{category_id}", status_code=200)

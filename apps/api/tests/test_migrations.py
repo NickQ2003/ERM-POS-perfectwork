@@ -82,6 +82,7 @@ async def test_migration_creates_expected_tables() -> None:
         "catalog_product_categories",
         "channel_products",
         "channel_prices",
+        "catalog_product_media",
     } <= tables
     assert {"workflow_templates", "workflow_versions"} <= tables
     assert {"bom_templates", "bom_versions", "bom_components"} <= tables

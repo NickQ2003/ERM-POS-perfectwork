@@ -53,13 +53,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const generation = sessionGeneration.current
       const currentToken = tokenRef.current
       if (!currentToken) throw new Error('Inicia sesión para realizar esta operación.')
+      const requestHeaders = new Headers(init.headers)
+      requestHeaders.delete('authorization')
+      const headers = Object.fromEntries(requestHeaders.entries())
+      headers.Authorization = `Bearer ${currentToken}`
+      if (init.body && !requestHeaders.has('content-type'))
+        headers['Content-Type'] = init.body instanceof Blob ? init.body.type : 'application/json'
       const response = await fetch(`${env.apiBaseUrl}${path}`, {
         ...init,
-        headers: {
-          Authorization: `Bearer ${currentToken}`,
-          ...(init.body ? { 'Content-Type': 'application/json' } : {}),
-          ...init.headers,
-        },
+        credentials: 'same-origin',
+        headers,
       })
       if (response.status === 401) {
         if (currentToken && sessionGeneration.current === generation) clearSession(generation)
@@ -74,7 +77,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               : `No se pudo completar la operación (${response.status}).`
         throw new Error(message)
       }
-      return (response.status === 204 ? null : response.json()) as Promise<T>
+      if (response.status === 204) return null as T
+      const contentType = response.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase()
+      if (contentType === 'image/png' || contentType === 'image/jpeg')
+        return (await response.blob()) as T
+      return (await response.json()) as T
     },
     [clearSession],
   )

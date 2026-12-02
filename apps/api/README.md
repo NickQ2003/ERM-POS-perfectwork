@@ -123,6 +123,9 @@ guardes en el repositorio.
 | `GET` | `/health` | Liveness. `200` mientras el proceso pueda atender. No toca la base de datos. |
 | `GET` | `/ready` | Readiness. `200` solo si PostgreSQL responde; `503` si no. |
 | `GET` | `/api/v1/service-info` | Metadatos de la API. |
+| `POST/GET` | `/api/v1/catalog/products/{product_id}/media` | Subir/listar imágenes administrativas JPEG o PNG (owner global). |
+| `GET` | `/api/v1/catalog/products/{product_id}/media/{media_id}/content` | Leer bytes privados de una imagen (owner global, `no-store`). |
+| `DELETE` | `/api/v1/catalog/products/{product_id}/media/{media_id}` | Baja lógica de una imagen (owner global). |
 | `POST/GET` | `/api/v1/workflow-templates` | Crear/listar definiciones de workflows (owner global). |
 | `GET` | `/api/v1/workflow-templates/{id}` | Consultar una plantilla. |
 | `POST/GET` | `/api/v1/workflow-templates/{id}/versions` | Agregar versión inmutable/listar snapshots. |
@@ -136,6 +139,12 @@ sesiones (`POST /api/v1/cash/sessions` y
 caracteres). Reutilizar la clave con la misma operación/actor y contenido puede
 reproducir la respuesta; usarla con otro contenido o actor entra en conflicto.
 Inventario recibe `idempotency_key` en el cuerpo, no en ese header.
+
+Las imágenes administrativas aceptan únicamente bodies crudos `image/jpeg` o
+`image/png` de hasta 5 MiB. La API decodifica y re-encodea cada imagen antes de
+guardarla, y persiste los bytes en `bytea` de PostgreSQL con una restricción de
+tamaño. No se generan URLs públicas. Este almacenamiento es para el corte demo;
+el uso de object storage y URLs firmadas en producción queda pendiente.
 
 El contexto de permisos no se aplica de forma general a todos los recursos: las
 rutas de caja de escritura y varias rutas de negocio exigen owner global. En

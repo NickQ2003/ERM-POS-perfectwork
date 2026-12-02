@@ -11,6 +11,8 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
+    LargeBinary,
     Numeric,
     String,
     Text,
@@ -69,6 +71,23 @@ class CatalogProductCategory(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     category_id: Mapped[UUID] = mapped_column(
         ForeignKey("catalog_categories.id", ondelete="RESTRICT"), nullable=False
     )
+
+
+class CatalogProductMedia(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Private, re-encoded image bytes for an administrative catalog product."""
+
+    __tablename__ = "catalog_product_media"
+    __table_args__ = (
+        CheckConstraint("octet_length(data) <= 5242880", name="size"),
+        CheckConstraint("content_type IN ('image/jpeg', 'image/png')", name="content_type"),
+        Index("ix_catalog_product_media_product_created", "product_id", "created_at"),
+    )
+    product_id: Mapped[UUID] = mapped_column(
+        ForeignKey("catalog_products.id", ondelete="RESTRICT"), nullable=False
+    )
+    content_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class CatalogVariant(UUIDPrimaryKeyMixin, TimestampMixin, Base):

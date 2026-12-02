@@ -34,7 +34,10 @@ function renderPage() {
                     ? 'Revisa los campos e inténtalo nuevamente.'
                     : `No se pudo completar la operación (${response.status}).`,
             )
-          return (response.status === 204 ? null : response.json()) as Promise<T>
+          if (response.status === 204) return null as T
+          if (response.headers.get('Content-Type') === 'image/png')
+            return (await response.blob()) as T
+          return (await response.json()) as T
         },
       }}
     >
@@ -44,6 +47,66 @@ function renderPage() {
 }
 
 describe('CatalogPage', () => {
+  it('gestiona imágenes del producto con binario crudo y descarga previa autenticada', async () => {
+    const user = userEvent.setup()
+    vi.stubGlobal(
+      'URL',
+      Object.assign(class TestURL extends URL {}, {
+        createObjectURL: vi.fn(() => 'blob:product-image'),
+        revokeObjectURL: vi.fn(),
+      }),
+    )
+    const product = {
+      id: 'product-1',
+      name: 'Camisa',
+      description: null,
+      product_type: 'physical',
+      is_active: true,
+    }
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/media/media-1') && init?.method === 'DELETE')
+        return new Response(null, { status: 204 })
+      if (url.includes('/catalog/products?'))
+        return Response.json({ data: [product], page: 1, page_size: 20, total: 1 })
+      if (url.includes('/catalog/products/product-1/media') && init?.method === 'POST')
+        return Response.json({ id: 'media-1', content_type: 'image/png' }, { status: 201 })
+      if (url.includes('/catalog/products/product-1/media/media-1/content'))
+        return new Response('png', {
+          headers: { 'Content-Type': 'image/png' },
+        })
+      if (url.includes('/catalog/products/product-1/media'))
+        return Response.json([{ id: 'media-1', content_type: 'image/png' }])
+      return Response.json([])
+    })
+    renderPage()
+
+    await user.click(await screen.findByRole('button', { name: 'Imágenes de Camisa' }))
+    expect(
+      await screen.findByRole('img', { name: 'Imagen del producto Camisa' }),
+    ).toBeInTheDocument()
+    const file = new File(['png'], 'camisa.png', { type: 'image/png' })
+    await user.upload(screen.getByLabelText('Añadir imagen'), file)
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true),
+    )
+    const upload = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')?.[1]
+    expect(upload?.body).toBe(file)
+    expect(new Headers(upload?.headers).get('Content-Type')).toBe('image/png')
+    expect(new Headers(upload?.headers).get('Authorization')).toBe('Bearer memory-token')
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    await user.click(await screen.findByRole('button', { name: 'Eliminar imagen 1' }))
+    expect(confirm).toHaveBeenCalled()
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) => String(url).endsWith('/media/media-1') && init?.method === 'DELETE',
+        ),
+      ).toBe(true),
+    )
+    vi.restoreAllMocks()
+  })
+
   it('lists product categories with pagination and adds/removes via catalog endpoints', async () => {
     const user = userEvent.setup()
     const product = {

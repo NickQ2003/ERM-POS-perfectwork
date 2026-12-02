@@ -25,6 +25,7 @@ type ProductPage = { data: Product[]; page: number; page_size: number; total: nu
 type VariantPage = { data: Variant[]; page: number; page_size: number; total: number }
 type Category = { id: string; name: string; description: string | null; is_active: boolean }
 type CategoryPage = { data: Category[]; page: number; page_size: number; total: number }
+type ProductMedia = { id: string; content_type: 'image/jpeg' | 'image/png'; previewUrl?: string }
 type Channel = 'pos' | 'perfectwork_web' | 'supercupos_web'
 
 const channels: Channel[] = ['pos', 'perfectwork_web', 'supercupos_web']
@@ -65,11 +66,96 @@ export function CatalogPage() {
   })
   const [categoryPage, setCategoryPage] = useState(1)
   const [categoryToAdd, setCategoryToAdd] = useState('')
+  const [mediaProduct, setMediaProduct] = useState<Product | null>(null)
+  const [media, setMedia] = useState<ProductMedia[]>([])
+  const [mediaLoading, setMediaLoading] = useState(false)
+  const [mediaError, setMediaError] = useState('')
+  const [uploadingMedia, setUploadingMedia] = useState(false)
 
   const request = useCallback(
     <T,>(path: string, init: RequestInit = {}) => authenticatedRequest<T>(path, init),
     [authenticatedRequest],
   )
+
+  const loadMedia = useCallback(
+    async (productId: string) => {
+      setMediaLoading(true)
+      setMediaError('')
+      try {
+        const items = await request<ProductMedia[]>(`/catalog/products/${productId}/media`)
+        const withPreviews = await Promise.all(
+          items.map(async (item) => {
+            if (item.content_type !== 'image/jpeg' && item.content_type !== 'image/png')
+              throw new Error('El catálogo devolvió un tipo de imagen no admitido.')
+            const blob = await request<Blob>(
+              `/catalog/products/${productId}/media/${item.id}/content`,
+            )
+            return { ...item, blob: new Blob([blob], { type: item.content_type }) }
+          }),
+        )
+        setMedia(
+          withPreviews.map(({ blob, ...item }) => ({
+            ...item,
+            previewUrl: URL.createObjectURL(blob),
+          })),
+        )
+      } catch (reason) {
+        setMediaError(
+          reason instanceof Error ? reason.message : 'No se pudieron cargar las imágenes.',
+        )
+      } finally {
+        setMediaLoading(false)
+      }
+    },
+    [request],
+  )
+
+  useEffect(
+    () => () => {
+      media.forEach((item) => item.previewUrl && URL.revokeObjectURL(item.previewUrl))
+    },
+    [media],
+  )
+
+  async function uploadMedia(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    if (!file || !mediaProduct) return
+    if (!['image/jpeg', 'image/png'].includes(file.type)) {
+      setMediaError('Solo se admiten imágenes JPEG o PNG.')
+      event.target.value = ''
+      return
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setMediaError('La imagen no puede superar 5 MiB.')
+      event.target.value = ''
+      return
+    }
+    setUploadingMedia(true)
+    setMediaError('')
+    try {
+      await request<ProductMedia>(`/catalog/products/${mediaProduct.id}/media`, {
+        method: 'POST',
+        body: file,
+        headers: { 'Content-Type': file.type },
+      })
+      event.target.value = ''
+      await loadMedia(mediaProduct.id)
+    } catch (reason) {
+      setMediaError(reason instanceof Error ? reason.message : 'No se pudo subir la imagen.')
+    } finally {
+      setUploadingMedia(false)
+    }
+  }
+
+  async function deleteMedia(item: ProductMedia) {
+    if (!mediaProduct || !window.confirm('¿Eliminar esta imagen del producto?')) return
+    try {
+      await request(`/catalog/products/${mediaProduct.id}/media/${item.id}`, { method: 'DELETE' })
+      await loadMedia(mediaProduct.id)
+    } catch (reason) {
+      setMediaError(reason instanceof Error ? reason.message : 'No se pudo eliminar la imagen.')
+    }
+  }
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -475,6 +561,17 @@ export function CatalogPage() {
                       >
                         Desactivar
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMediaProduct(product)
+                          setMedia([])
+                          void loadMedia(product.id)
+                        }}
+                        aria-label={`Imágenes de ${product.name}`}
+                      >
+                        Imágenes
+                      </button>
                       {editingProduct === product.id && (
                         <form
                           className="identity-form"
@@ -526,6 +623,47 @@ export function CatalogPage() {
           </button>
         </div>
       </section>
+      {mediaProduct && (
+        <section className="panel" aria-labelledby="product-media-heading">
+          <h2 id="product-media-heading">Imágenes · {mediaProduct.name}</h2>
+          <button type="button" onClick={() => setMediaProduct(null)}>
+            Cerrar imágenes
+          </button>
+          <label>
+            Añadir imagen (JPEG o PNG, máximo 5 MiB)
+            <input
+              aria-label="Añadir imagen"
+              type="file"
+              accept="image/jpeg,image/png"
+              disabled={uploadingMedia}
+              onChange={(event) => void uploadMedia(event)}
+            />
+          </label>
+          {uploadingMedia && <p role="status">Subiendo imagen…</p>}
+          {mediaError && <p role="alert">{mediaError}</p>}
+          {mediaLoading ? (
+            <p role="status">Cargando imágenes…</p>
+          ) : media.length === 0 ? (
+            <p>Este producto todavía no tiene imágenes.</p>
+          ) : (
+            <ul className="media-list">
+              {media.map((item, index) => (
+                <li key={item.id}>
+                  {item.previewUrl && (
+                    <img src={item.previewUrl} alt={`Imagen del producto ${mediaProduct.name}`} />
+                  )}
+                  <span>
+                    {item.content_type === 'image/jpeg' ? 'JPEG' : 'PNG'} · {index + 1}
+                  </span>
+                  <button type="button" onClick={() => void deleteMedia(item)}>
+                    Eliminar imagen {index + 1}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
       <section className="panel">
         <h2>Asociación de categorías</h2>
         <label>
