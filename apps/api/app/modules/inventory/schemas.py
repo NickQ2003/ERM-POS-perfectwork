@@ -59,15 +59,86 @@ class MovementView(BaseModel):
     created_at: datetime
 
 
+class ReservationInput(BaseModel):
+    owner_party_id: UUID
+    variant_id: UUID
+    location_id: UUID
+    quantity: Decimal
+    reference: str = Field(min_length=1, max_length=255)
+    reason: str = Field(min_length=1, max_length=500)
+    idempotency_key: str = Field(min_length=1, max_length=255)
+
+    @field_validator("quantity")
+    @classmethod
+    def positive_decimal(cls, value: Decimal) -> Decimal:
+        exponent = value.as_tuple().exponent
+        if (
+            not value.is_finite()
+            or value <= 0
+            or value >= Decimal("1000000000000")
+            or not isinstance(exponent, int)
+            or exponent < -6
+        ):
+            raise ValueError("quantity must be positive and fit NUMERIC(18,6)")
+        return value
+
+    @field_validator("reference", "reason", "idempotency_key")
+    @classmethod
+    def nonblank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("value must not be blank")
+        return value
+
+
+class ReservationView(BaseModel):
+    model_config = {"from_attributes": True}
+
+    id: UUID
+    owner_party_id: UUID
+    variant_id: UUID
+    location_id: UUID
+    quantity: Decimal
+    reference: str
+    reason: str
+    status: str
+    idempotency_key: str
+    created_at: datetime
+    released_at: datetime | None = None
+
+
+class ReservationListView(BaseModel):
+    """Allowlisted reservation fields safe for inventory listing."""
+
+    id: UUID
+    owner_party_id: UUID
+    variant_id: UUID
+    location_id: UUID
+    quantity: Decimal
+    status: Literal["active", "released"]
+    created_at: datetime
+    released_at: datetime | None = None
+
+
+class ReservationReleaseInput(BaseModel):
+    idempotency_key: str = Field(min_length=1, max_length=255)
+
+    @field_validator("idempotency_key")
+    @classmethod
+    def nonblank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("value must not be blank")
+        return value
+
+
 class AvailabilityView(BaseModel):
     owner_party_id: UUID
     variant_id: UUID
     location_id: UUID
     physical: Decimal
-    # Null means reservation accounting is not implemented; do not imply zero reservations.
-    reserved: Decimal | None = None
-    # Null means spendable stock cannot be calculated yet.
-    available: Decimal | None = None
+    reserved: Decimal
+    available: Decimal
 
 
 class InventoryPartyView(BaseModel):

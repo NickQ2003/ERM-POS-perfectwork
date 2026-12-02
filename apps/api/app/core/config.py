@@ -65,6 +65,7 @@ class Settings(BaseSettings):
     database_pool_recycle_seconds: int = 1800
     database_connect_timeout_seconds: float = 5.0
     readiness_timeout_seconds: float = 2.0
+    inventory_reservations_enabled: bool = True
 
     # --- Login abuse protection ----------------------------------------------
     login_rate_limit_window_seconds: int = Field(default=900, ge=1, le=86400)

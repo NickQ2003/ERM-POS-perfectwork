@@ -11,7 +11,7 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy.engine import make_url
 
-from app.modules.inventory.schemas import MovementInput
+from app.modules.inventory.schemas import MovementInput, ReservationInput
 
 
 def test_movement_requires_decimal_nonzero_quantity_and_reason() -> None:
@@ -44,6 +44,39 @@ def test_movement_requires_decimal_nonzero_quantity_and_reason() -> None:
             quantity="1",
             reason=" ",
             idempotency_key="no-reason",
+        )
+
+
+def test_reservation_contract_requires_positive_decimal_and_explicit_reference() -> None:
+    payload = ReservationInput(
+        owner_party_id=str(uuid4()),
+        variant_id=str(uuid4()),
+        location_id=str(uuid4()),
+        quantity="1.250",
+        reference="order-42",
+        reason="Order allocation",
+        idempotency_key="reserve-42",
+    )
+    assert payload.quantity == Decimal("1.250")
+    with pytest.raises(ValidationError):
+        ReservationInput(
+            owner_party_id=str(uuid4()),
+            variant_id=str(uuid4()),
+            location_id=str(uuid4()),
+            quantity="-1",
+            reference="order-43",
+            reason="x",
+            idempotency_key="reserve-43",
+        )
+    with pytest.raises(ValidationError):
+        ReservationInput(
+            owner_party_id=str(uuid4()),
+            variant_id=str(uuid4()),
+            location_id=str(uuid4()),
+            quantity="1",
+            reference=" ",
+            reason="x",
+            idempotency_key="reserve-44",
         )
 
 
@@ -254,8 +287,8 @@ async def test_inventory_movement_idempotency_and_owner_authorization() -> None:
             )
             assert availability.status_code == 200
             assert availability.json()["physical"] == "1.250000"
-            assert availability.json()["reserved"] is None
-            assert availability.json()["available"] is None
+            assert availability.json()["reserved"] == "0"
+            assert availability.json()["available"] == "1.250000"
 
             # Concurrent first movements for the same previously absent balance must
             # serialize before insert, preserving both movements and the final sum.
@@ -296,7 +329,75 @@ async def test_inventory_movement_idempotency_and_owner_authorization() -> None:
                 headers=owner_headers,
             )
             assert empty_availability.json()["physical"] == "5.000000"
-            assert empty_availability.json()["available"] is None
+            assert empty_availability.json()["available"] == "5.000000"
+            reservation_body = {
+                "owner_party_id": str(ids[0]),
+                "variant_id": str(ids[3]),
+                "location_id": str(ids[4]),
+                "quantity": "3",
+                "reference": suffix + "-allocation",
+                "reason": "MVP allocation",
+                "idempotency_key": suffix + "-reserve",
+            }
+            reservation_race = await asyncio.gather(
+                client.post(
+                    "/api/v1/inventory/reservations", json=reservation_body, headers=owner_headers
+                ),
+                client.post(
+                    "/api/v1/inventory/reservations",
+                    json={
+                        **reservation_body,
+                        "reference": suffix + "-allocation-2",
+                        "idempotency_key": suffix + "-reserve-2",
+                    },
+                    headers=owner_headers,
+                ),
+            )
+            assert sorted(response.status_code for response in reservation_race) == [201, 409]
+            successful_reservation_response = next(
+                response for response in reservation_race if response.status_code == 201
+            )
+            successful_reservation_body = (
+                reservation_body
+                if successful_reservation_response.json()["idempotency_key"]
+                == reservation_body["idempotency_key"]
+                else {
+                    **reservation_body,
+                    "reference": suffix + "-allocation-2",
+                    "idempotency_key": suffix + "-reserve-2",
+                }
+            )
+            same_reservation_retry = await client.post(
+                "/api/v1/inventory/reservations",
+                json=successful_reservation_body,
+                headers=owner_headers,
+            )
+            assert same_reservation_retry.status_code == 200
+            blocked_issue = await client.post(
+                "/api/v1/inventory/movements",
+                json={
+                    **first_receipt,
+                    "movement_type": "issue",
+                    "quantity": "-3",
+                    "idempotency_key": suffix + "-blocked",
+                },
+                headers=owner_headers,
+            )
+            assert blocked_issue.status_code == 409
+            release_body = {"idempotency_key": suffix + "-release"}
+            reservation_id = successful_reservation_response.json()["id"]
+            released = await client.post(
+                f"/api/v1/inventory/reservations/{reservation_id}/release",
+                json=release_body,
+                headers=owner_headers,
+            )
+            released_retry = await client.post(
+                f"/api/v1/inventory/reservations/{reservation_id}/release",
+                json=release_body,
+                headers=owner_headers,
+            )
+            assert released.status_code == released_retry.status_code == 200
+            assert released.json()["status"] == "released"
             empty_kardex = await client.get(
                 "/api/v1/inventory/kardex",
                 params={

@@ -131,7 +131,7 @@ describe('InventoryPage', () => {
     await user.click(screen.getByRole('button', { name: 'Siguiente' }))
     expect(await screen.findByText('Movimiento 100')).toBeInTheDocument()
     expect(calls[1]).toContain('offset=100')
-    expect(screen.getByRole('button', { name: 'Anterior' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Anterior kardex' })).toBeEnabled()
     await user.selectOptions(screen.getByLabelText('Ubicación'), 'location-2')
     expect(screen.queryByText('Movimiento 100')).not.toBeInTheDocument()
   })
@@ -247,7 +247,7 @@ describe('InventoryPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('(503)')
     expect(screen.queryByText('Página inicial 0')).not.toBeInTheDocument()
     await waitFor(() => expect(screen.queryByText('Cargando inventario…')).not.toBeInTheDocument())
-    expect(screen.queryByRole('button', { name: 'Anterior' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Anterior kardex' })).not.toBeInTheDocument()
   })
 
   it('crea un UUID de idempotencia y lo conserva en el reintento', async () => {
@@ -280,8 +280,8 @@ describe('InventoryPage', () => {
     await user.selectOptions(screen.getByLabelText('Producto'), 'product-1')
     await user.selectOptions(await screen.findByLabelText('Variante'), 'variant-1')
     await user.selectOptions(screen.getByLabelText('Tipo'), 'issue')
-    await user.type(screen.getByLabelText(/cantidad/i), '3')
-    await user.type(screen.getByLabelText('Motivo'), 'Venta')
+    await user.type(screen.getByRole('spinbutton', { name: 'Cantidad (no cero)' }), '3')
+    await user.type(screen.getByLabelText('Motivo del movimiento'), 'Venta')
     await user.click(screen.getByRole('button', { name: 'Registrar' }))
     await user.click(await screen.findByRole('button', { name: 'Reintentar' }))
     await waitFor(() => expect(calls).toBe(2))
@@ -294,6 +294,153 @@ describe('InventoryPage', () => {
         headers: expect.objectContaining({ Authorization: 'Bearer memory-token' }),
       }),
     )
+  })
+
+  it('crea una reserva decimal con referencia explícita y permite liberarla completa', async () => {
+    const user = userEvent.setup()
+    const reservationCalls: Array<{ url: string; body: string }> = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url.includes('/catalog/products?')) return Response.json(products)
+      if (url.includes('/inventory/owners?')) return Response.json(owners)
+      if (url.includes('/inventory/locations?')) return Response.json(locations)
+      if (url.includes('/variants?')) return Response.json(variants)
+      if (url.includes('/inventory/reservations')) {
+        if (!init?.method) {
+          return Response.json([
+            {
+              id: 'existing-reservation',
+              owner_party_id: 'party-1',
+              variant_id: 'variant-1',
+              location_id: 'location-1',
+              quantity: '2.5',
+              status: 'active',
+              created_at: '2026-11-30T12:00:00Z',
+              released_at: null,
+            },
+          ])
+        }
+        const body = String(init?.body)
+        reservationCalls.push({ url, body })
+        if (url.includes('/release'))
+          return Response.json({
+            ...JSON.parse(body),
+            ...JSON.parse(reservationCalls[0].body),
+            id: 'reservation-1',
+            status: 'released',
+            released_at: '2026-12-01T12:00:00Z',
+          })
+        return Response.json(
+          {
+            ...JSON.parse(body),
+            id: 'reservation-1',
+            status: 'active',
+            created_at: '2026-12-01T12:00:00Z',
+            released_at: null,
+          },
+          { status: 201 },
+        )
+      }
+      if (url.includes('/inventory/availability'))
+        return Response.json({ physical: '8', reserved: '1.250000', available: '6.750000' })
+      if (url.includes('/inventory/kardex')) return Response.json([])
+      throw new Error(`Unexpected ${url}`)
+    })
+    renderPage()
+    await user.selectOptions(await screen.findByLabelText('Propietario'), 'party-1')
+    await user.selectOptions(screen.getByLabelText('Ubicación'), 'location-1')
+    await user.selectOptions(screen.getByLabelText('Producto'), 'product-1')
+    await user.selectOptions(await screen.findByLabelText('Variante'), 'variant-1')
+    await user.type(screen.getByLabelText('Cantidad a reservar'), '1.25')
+    await user.type(screen.getByLabelText(/Referencia/), 'orden-texto')
+    await user.type(screen.getByLabelText('Motivo de la reserva'), 'Preparación')
+    await user.click(screen.getByRole('button', { name: 'Reservar inventario' }))
+
+    expect(await screen.findByRole('heading', { name: 'Reserva activa' })).toBeInTheDocument()
+    const created = JSON.parse(reservationCalls[0].body) as Record<string, string>
+    expect(created).toMatchObject({
+      owner_party_id: 'party-1',
+      variant_id: 'variant-1',
+      location_id: 'location-1',
+      quantity: '1.25',
+      reference: 'orden-texto',
+      reason: 'Preparación',
+    })
+    expect(created.idempotency_key).toMatch(/^[0-9a-f-]{36}$/i)
+    expect(screen.getByText(/no vincula la reserva a un pedido/i)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Liberar cantidad completa' }))
+    expect(await screen.findByRole('heading', { name: 'Reserva liberada' })).toBeInTheDocument()
+    expect(reservationCalls[1].url).toContain('/inventory/reservations/reservation-1/release')
+    expect(JSON.parse(reservationCalls[1].body).idempotency_key).toMatch(/^[0-9a-f-]{36}$/i)
+    expect(
+      screen.queryByRole('button', { name: 'Liberar cantidad completa' }),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText('server-secret-key')).not.toBeInTheDocument()
+  })
+
+  it('consulta reservas activas por owner, variant y location y permite liberar una existente', async () => {
+    const user = userEvent.setup()
+    let releaseBody = ''
+    const requests: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url.includes('/catalog/products?')) return Response.json(products)
+      if (url.includes('/inventory/owners?')) return Response.json(owners)
+      if (url.includes('/inventory/locations?')) return Response.json(locations)
+      if (url.includes('/variants?')) return Response.json(variants)
+      if (url.includes('/inventory/reservations')) {
+        requests.push(url)
+        if (init?.method === 'POST') {
+          releaseBody = String(init.body)
+          return Response.json({ id: 'persisted-1', status: 'released' })
+        }
+        return Response.json([
+          {
+            id: 'persisted-1',
+            owner_party_id: 'party-1',
+            variant_id: 'variant-1',
+            location_id: 'location-1',
+            quantity: '4',
+            status: 'active',
+            created_at: '2026-12-01T00:00:00Z',
+            released_at: null,
+          },
+        ])
+      }
+      if (url.includes('/inventory/availability'))
+        return Response.json({ physical: '8', reserved: '4', available: '4' })
+      if (url.includes('/inventory/kardex')) return Response.json([])
+      throw new Error(`Unexpected ${url}`)
+    })
+    renderPage()
+    await user.selectOptions(await screen.findByLabelText('Propietario'), 'party-1')
+    await user.selectOptions(screen.getByLabelText('Ubicación'), 'location-1')
+    await user.selectOptions(screen.getByLabelText('Producto'), 'product-1')
+    await user.selectOptions(await screen.findByLabelText('Variante'), 'variant-1')
+
+    const listCall = await waitFor(() => {
+      const call = requests.find((url) =>
+        new URL(url, 'http://localhost').searchParams.has('status'),
+      )
+      expect(call).toBeDefined()
+      return call!
+    })
+    const search = new URL(listCall, 'http://localhost').searchParams
+    expect(Object.fromEntries(search)).toEqual({
+      owner_party_id: 'party-1',
+      variant_id: 'variant-1',
+      location_id: 'location-1',
+      status: 'active',
+      limit: '100',
+      offset: '0',
+    })
+    expect(await screen.findByText('4')).toBeInTheDocument()
+    expect(screen.queryByText('not-for-display')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Liberar' }))
+    await waitFor(() =>
+      expect(requests.some((url) => url.includes('/persisted-1/release'))).toBe(true),
+    )
+    expect(JSON.parse(releaseBody).idempotency_key).toMatch(/^[0-9a-f-]{36}$/i)
   })
 
   it('rechaza cero en el campo cantidad sin enviar el movimiento', async () => {
@@ -311,10 +458,10 @@ describe('InventoryPage', () => {
     await user.selectOptions(screen.getByLabelText('Ubicación'), 'location-1')
     await user.selectOptions(screen.getByLabelText('Producto'), 'product-1')
     await user.selectOptions(await screen.findByLabelText('Variante'), 'variant-1')
-    await user.type(screen.getByLabelText(/Cantidad/), '0')
-    await user.type(screen.getByLabelText('Motivo'), 'Ajuste')
+    await user.type(screen.getByRole('spinbutton', { name: 'Cantidad (no cero)' }), '0')
+    await user.type(screen.getByLabelText('Motivo del movimiento'), 'Ajuste')
     await user.click(screen.getByRole('button', { name: 'Registrar' }))
-    const quantity = screen.getByLabelText(/Cantidad/)
+    const quantity = screen.getByRole('spinbutton', { name: 'Cantidad (no cero)' })
     expect(quantity).toHaveAttribute('aria-invalid', 'true')
     expect(document.getElementById(quantity.getAttribute('aria-describedby')!)).toHaveTextContent(
       'distinta de cero',

@@ -59,6 +59,34 @@ type MovementInput = {
   reason: string
   idempotency_key: string
 }
+type Reservation = {
+  id: string
+  owner_party_id: string
+  variant_id: string
+  location_id: string
+  quantity: string
+  reference: string
+  reason: string
+  status: 'active' | 'released'
+  idempotency_key: string
+  created_at: string
+  released_at: string | null
+}
+type ReservationListItem = Pick<
+  Reservation,
+  | 'id'
+  | 'owner_party_id'
+  | 'variant_id'
+  | 'location_id'
+  | 'quantity'
+  | 'status'
+  | 'created_at'
+  | 'released_at'
+>
+type ReservationInput = Omit<Reservation, 'id' | 'status' | 'created_at' | 'released_at'>
+type PendingReservationAction =
+  | { kind: 'create'; input: ReservationInput }
+  | { kind: 'release'; reservation: Pick<Reservation, 'id'>; idempotency_key: string }
 
 export function InventoryPage() {
   const { request: authenticatedRequest } = useAuth()
@@ -78,12 +106,22 @@ export function InventoryPage() {
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [pending, setPending] = useState<MovementInput | null>(null)
+  const [reservation, setReservation] = useState<Reservation | null>(null)
+  const [reservations, setReservations] = useState<ReservationListItem[]>([])
+  const [reservationOffset, setReservationOffset] = useState(0)
+  const [reservationsHasNext, setReservationsHasNext] = useState(false)
+  const [reservationsLoading, setReservationsLoading] = useState(false)
+  const [pendingReservation, setPendingReservation] = useState<PendingReservationAction | null>(
+    null,
+  )
+  const [reservationQuantityError, setReservationQuantityError] = useState('')
   const [quantityError, setQuantityError] = useState('')
   const [offset, setOffset] = useState(0)
   const [hasNextPage, setHasNextPage] = useState(false)
   const [stockLoading, setStockLoading] = useState(false)
   const [loadedSelection, setLoadedSelection] = useState('')
   const requestVersion = useRef(0)
+  const reservationRequestVersion = useRef(0)
   const selectionKey = `${ownerId.trim()}|${variantId}|${locationId.trim()}`
 
   const request = useCallback(
@@ -166,7 +204,61 @@ export function InventoryPage() {
     setHasNextPage(false)
     setLoadedSelection('')
     setStockLoading(false)
+    reservationRequestVersion.current += 1
+    setReservations([])
+    setReservationOffset(0)
+    setReservationsHasNext(false)
+    setReservationsLoading(false)
+    setReservation(null)
   }
+
+  const loadReservations = useCallback(
+    async (pageOffset = 0) => {
+      const version = ++reservationRequestVersion.current
+      const requestedSelection = selectionKey
+      if (!ownerId.trim() || !variantId || !locationId.trim()) return
+      setReservationsLoading(true)
+      setError('')
+      const query = new URLSearchParams({
+        owner_party_id: ownerId.trim(),
+        variant_id: variantId,
+        location_id: locationId.trim(),
+      })
+      query.set('status', 'active')
+      query.set('limit', '100')
+      query.set('offset', String(pageOffset))
+      try {
+        const rows = await request<ReservationListItem[]>(`/inventory/reservations?${query}`)
+        if (version !== reservationRequestVersion.current || requestedSelection !== selectionKey)
+          return
+        setReservations(rows)
+        setReservationOffset(pageOffset)
+        setReservationsHasNext(rows.length === 100)
+      } catch (reason) {
+        if (version === reservationRequestVersion.current) {
+          setReservations([])
+          setReservationsHasNext(false)
+          setError(
+            reason instanceof Error ? reason.message : 'No se pudieron consultar las reservas.',
+          )
+        }
+      } finally {
+        if (version === reservationRequestVersion.current) setReservationsLoading(false)
+      }
+    },
+    [locationId, ownerId, request, selectionKey, variantId],
+  )
+
+  useEffect(() => {
+    if (!ownerId.trim() || !variantId || !locationId.trim()) return
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) void loadReservations()
+    })
+    return () => {
+      active = false
+    }
+  }, [loadReservations, locationId, ownerId, selectionKey, variantId])
 
   async function loadStock(pageOffset = 0) {
     const version = ++requestVersion.current
@@ -212,6 +304,58 @@ export function InventoryPage() {
     } finally {
       setBusy(false)
     }
+  }
+
+  async function runReservationAction(action: PendingReservationAction) {
+    setBusy(true)
+    setError('')
+    try {
+      const result =
+        action.kind === 'create'
+          ? await request<Reservation>('/inventory/reservations', {
+              method: 'POST',
+              body: JSON.stringify(action.input),
+            })
+          : await request<Reservation>(`/inventory/reservations/${action.reservation.id}/release`, {
+              method: 'POST',
+              body: JSON.stringify({ idempotency_key: action.idempotency_key }),
+            })
+      setReservation(result)
+      setPendingReservation(null)
+      setMessage(action.kind === 'create' ? 'Reserva creada.' : 'Reserva liberada por completo.')
+      await loadReservations()
+      await loadStock()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'No se pudo completar la reserva.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function submitReservation(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const data = new FormData(event.currentTarget)
+    const quantity = String(data.get('reservation_quantity'))
+    if (!/^\d+(?:\.\d{1,6})?$/.test(quantity) || /^0+(?:\.0+)?$/.test(quantity)) {
+      setReservationQuantityError('Ingresa una cantidad positiva con máximo 6 decimales.')
+      return
+    }
+    setReservationQuantityError('')
+    const action: PendingReservationAction = {
+      kind: 'create',
+      input: {
+        owner_party_id: ownerId.trim(),
+        variant_id: variantId,
+        location_id: locationId.trim(),
+        quantity,
+        reference: String(data.get('reference')).trim(),
+        reason: String(data.get('reservation_reason')).trim(),
+        idempotency_key: crypto.randomUUID(),
+      },
+    }
+    setPendingReservation(action)
+    setMessage('')
+    void runReservationAction(action)
   }
 
   function submitMovement(event: React.FormEvent<HTMLFormElement>) {
@@ -429,7 +573,7 @@ export function InventoryPage() {
                 disabled={offset === 0 || stockLoading}
                 onClick={() => void loadStock(Math.max(0, offset - 100))}
               >
-                Anterior
+                Anterior kardex
               </button>
               <button
                 type="button"
@@ -475,7 +619,7 @@ export function InventoryPage() {
             </p>
           )}
           <label>
-            Motivo
+            Motivo del movimiento
             <input name="reason" maxLength={500} required />
           </label>
           <button
@@ -492,6 +636,162 @@ export function InventoryPage() {
             <button type="button" disabled={busy} onClick={() => void sendMovement(pending)}>
               Reintentar
             </button>
+          </div>
+        )}
+      </section>
+      <section className="panel" aria-labelledby="reservation-heading">
+        <h2 id="reservation-heading">Reservas de inventario</h2>
+        <p className="meta">
+          Solo propietario global. La referencia es texto informativo: no vincula la reserva a un
+          pedido. El contrato no informa expiración; las reservas solo se liberan completas.
+        </p>
+        <form className="identity-form" onSubmit={submitReservation}>
+          <label>
+            Cantidad a reservar
+            <input
+              name="reservation_quantity"
+              type="number"
+              min="0.000001"
+              step="0.000001"
+              required
+              aria-invalid={Boolean(reservationQuantityError)}
+              aria-describedby={reservationQuantityError ? 'reservation-quantity-error' : undefined}
+              onChange={() => reservationQuantityError && setReservationQuantityError('')}
+            />
+          </label>
+          {reservationQuantityError && (
+            <p id="reservation-quantity-error" className="notice notice--error">
+              {reservationQuantityError}
+            </p>
+          )}
+          <label>
+            Referencia (no se valida contra pedidos)
+            <input name="reference" maxLength={255} required />
+          </label>
+          <label>
+            Motivo de la reserva
+            <input name="reservation_reason" maxLength={500} required />
+          </label>
+          <button
+            className="button button--primary"
+            type="submit"
+            disabled={busy || !ownerId.trim() || !locationId.trim() || !variantId}
+          >
+            Reservar inventario
+          </button>
+        </form>
+        {pendingReservation && !busy && (
+          <div className="identity-actions" role="group" aria-label="Reintentar reserva">
+            <span>El envío falló. Reintentar conservará la misma clave de idempotencia.</span>
+            <button type="button" onClick={() => void runReservationAction(pendingReservation)}>
+              Reintentar
+            </button>
+          </div>
+        )}
+        <h3>Reservas activas</h3>
+        {reservationsLoading ? (
+          <p role="status" aria-busy="true">
+            Cargando reservas…
+          </p>
+        ) : reservations.length === 0 ? (
+          <p>No hay reservas activas para esta selección.</p>
+        ) : (
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th scope="col">Creada</th>
+                  <th scope="col">Cantidad</th>
+                  <th scope="col">Estado</th>
+                  <th scope="col">Acción</th>
+                </tr>
+              </thead>
+              <tbody>
+                {reservations.map((row) => (
+                  <tr key={row.id}>
+                    <td>
+                      {new Intl.DateTimeFormat('es', {
+                        dateStyle: 'medium',
+                        timeStyle: 'short',
+                      }).format(new Date(row.created_at))}
+                    </td>
+                    <td>{row.quantity}</td>
+                    <td>{row.status === 'active' ? 'Activa' : 'Liberada'}</td>
+                    <td>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          const action: PendingReservationAction = {
+                            kind: 'release',
+                            reservation: row,
+                            idempotency_key: crypto.randomUUID(),
+                          }
+                          setPendingReservation(action)
+                          setMessage('')
+                          void runReservationAction(action)
+                        }}
+                      >
+                        Liberar
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <div className="identity-actions" aria-label="Paginación de reservas">
+          <button
+            type="button"
+            disabled={reservationOffset === 0 || reservationsLoading}
+            onClick={() => void loadReservations(Math.max(0, reservationOffset - 100))}
+          >
+            Anterior reservas
+          </button>
+          <button
+            type="button"
+            disabled={!reservationsHasNext || reservationsLoading}
+            onClick={() => void loadReservations(reservationOffset + 100)}
+          >
+            Siguiente reservas
+          </button>
+        </div>
+        {reservation && (
+          <div className="panel" aria-live="polite">
+            <h3>Reserva {reservation.status === 'active' ? 'activa' : 'liberada'}</h3>
+            <dl className="inventory-values">
+              <div>
+                <dt>Referencia</dt>
+                <dd>{reservation.reference}</dd>
+              </div>
+              <div>
+                <dt>Cantidad</dt>
+                <dd>{reservation.quantity}</dd>
+              </div>
+              <div>
+                <dt>Estado</dt>
+                <dd>{reservation.status === 'active' ? 'Activa' : 'Liberada'}</dd>
+              </div>
+            </dl>
+            {reservation.status === 'active' && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  const action: PendingReservationAction = {
+                    kind: 'release',
+                    reservation,
+                    idempotency_key: crypto.randomUUID(),
+                  }
+                  setPendingReservation(action)
+                  setMessage('')
+                  void runReservationAction(action)
+                }}
+              >
+                Liberar cantidad completa
+              </button>
+            )}
           </div>
         )}
       </section>
