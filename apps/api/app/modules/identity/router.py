@@ -14,7 +14,16 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import AuthSession, Company, Permission, Role, RolePermission, User, UserRole
+from app.db.models import (
+    AuthSession,
+    Company,
+    Permission,
+    PosSession,
+    Role,
+    RolePermission,
+    User,
+    UserRole,
+)
 from app.db.session import get_session
 from app.modules.identity.permissions import has_permission, require_permission
 from app.modules.identity.rate_limit import enforce_login_rate_limit
@@ -278,6 +287,11 @@ async def update_user(
             .where(AuthSession.user_id == user.id, AuthSession.revoked_at.is_(None))
             .values(revoked_at=datetime.now(UTC))
         )
+        await session.execute(
+            update(PosSession)
+            .where(PosSession.user_id == user.id, PosSession.revoked_at.is_(None))
+            .values(revoked_at=datetime.now(UTC))
+        )
     if "is_active" in values:
         if values["is_active"] is False:
             await _prevent_last_owner_change(session, user.id)
@@ -285,6 +299,11 @@ async def update_user(
             await session.execute(
                 update(AuthSession)
                 .where(AuthSession.user_id == user.id, AuthSession.revoked_at.is_(None))
+                .values(revoked_at=datetime.now(UTC))
+            )
+            await session.execute(
+                update(PosSession)
+                .where(PosSession.user_id == user.id, PosSession.revoked_at.is_(None))
                 .values(revoked_at=datetime.now(UTC))
             )
         else:
@@ -307,6 +326,11 @@ async def deactivate_user(
     await session.execute(
         update(AuthSession)
         .where(AuthSession.user_id == user.id, AuthSession.revoked_at.is_(None))
+        .values(revoked_at=datetime.now(UTC))
+    )
+    await session.execute(
+        update(PosSession)
+        .where(PosSession.user_id == user.id, PosSession.revoked_at.is_(None))
         .values(revoked_at=datetime.now(UTC))
     )
     return Response(status_code=204)

@@ -31,6 +31,8 @@ from app.db.models import (
     OperationAuditEvent,
     Party,
     Permission,
+    PosAssignment,
+    PosSite,
     Role,
     RolePermission,
     User,
@@ -128,6 +130,99 @@ async def test_login_me_and_logout_revoke_token(
     logout = await client.post("/api/v1/auth/logout", headers=auth)
     assert logout.status_code == 204
     assert (await client.get("/api/v1/auth/me", headers=auth)).status_code == 401
+
+
+async def test_pos_login_is_site_scoped_and_session_is_revoked_with_assignment(
+    identity_http: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+) -> None:
+    client, factory = identity_http
+    user = await _create_user(factory, f"pos-{uuid4()}@example.test", "integration-test-password")
+    async with factory() as session:
+        party = Party(party_type="company", display_name="POS company")
+        session.add(party)
+        await session.flush()
+        company = Company(party_id=party.id, name="POS company")
+        session.add(company)
+        await session.flush()
+        site = PosSite(company_id=company.id, name="Sede Norte", is_active=True)
+        other = PosSite(company_id=company.id, name="Sede Sur", is_active=True)
+        session.add_all([site, other])
+        await session.flush()
+        assignment = PosAssignment(
+            user_id=user.id, site_id=site.id, profile="cajero", is_active=True
+        )
+        session.add(assignment)
+        await session.commit()
+        site_id, assignment_id = site.id, assignment.id
+
+    sites = await client.get("/api/v1/pos/sites")
+    assert sites.status_code == 200
+    assert sites.json() == [
+        {"id": str(site_id), "name": "Sede Norte"},
+        {"id": str(other.id), "name": "Sede Sur"},
+    ]
+    denied = await client.post(
+        "/api/v1/pos/auth/login",
+        json={
+            "site_id": str(other.id),
+            "email": user.email,
+            "password": "integration-test-password",
+        },
+    )
+    assert denied.status_code == 401
+    async with factory() as session:
+        session.add(
+            PosAssignment(user_id=user.id, site_id=other.id, profile="supervisor", is_active=True)
+        )
+        await session.commit()
+    other_login = await client.post(
+        "/api/v1/pos/auth/login",
+        json={
+            "site_id": str(other.id),
+            "email": user.email,
+            "password": "integration-test-password",
+        },
+    )
+    assert other_login.status_code == 200
+    assert other_login.json()["profile"] == "supervisor"
+    assert other_login.json()["site"]["id"] == str(other.id)
+    login = await client.post(
+        "/api/v1/pos/auth/login",
+        json={
+            "site_id": str(site_id),
+            "email": user.email,
+            "password": "integration-test-password",
+        },
+    )
+    assert login.status_code == 200
+    result = login.json()
+    assert set(result) == {"access_token", "expires_at", "site", "profile"}
+    assert result["site"] == {"id": str(site_id), "name": "Sede Norte"}
+    assert result["profile"] == "cajero"
+    headers = {"Authorization": f"Bearer {result['access_token']}"}
+    assert (await client.get("/api/v1/pos/auth/me", headers=headers)).json() == {
+        "site": result["site"],
+        "profile": "cajero",
+    }
+    assert (await client.get("/api/v1/auth/me", headers=headers)).status_code == 401
+    logout = await client.post("/api/v1/pos/auth/logout", headers=headers)
+    assert logout.status_code == 204
+    assert (await client.get("/api/v1/pos/auth/me", headers=headers)).status_code == 401
+    login = await client.post(
+        "/api/v1/pos/auth/login",
+        json={
+            "site_id": str(site_id),
+            "email": user.email,
+            "password": "integration-test-password",
+        },
+    )
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    async with factory() as session:
+        stored = await session.get(PosAssignment, assignment_id)
+        assert stored is not None
+        stored.is_active = False
+        await session.commit()
+    assert (await client.get("/api/v1/pos/auth/me", headers=headers)).status_code == 401
 
 
 async def test_login_rejects_bad_credentials_and_inactive_user(

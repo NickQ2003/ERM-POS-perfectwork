@@ -19,10 +19,12 @@ from app.modules.entities.router import router as entities_router
 from app.modules.identity.router import router as identity_router
 from app.modules.inventory.router import router as inventory_router
 from app.modules.orders.router import router as orders_router
+from app.modules.pos.router import router as pos_router
 from app.modules.workflows.router import router as workflows_router
 
 api_router = APIRouter()
 api_router.include_router(identity_router)
+api_router.include_router(pos_router)
 api_router.include_router(entities_router)
 api_router.include_router(catalog_router)
 api_router.include_router(bom_router)

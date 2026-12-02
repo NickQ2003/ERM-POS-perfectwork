@@ -181,6 +181,34 @@ class AuthSession(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class PosSite(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "pos_sites"
+    __table_args__ = (UniqueConstraint("company_id", "name", name="uq_pos_sites_company_name"),)
+
+    company_id: Mapped[object] = mapped_column(ForeignKey("companies.id"), nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+
+class PosAssignment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "pos_assignments"
+    __table_args__ = (UniqueConstraint("user_id", "site_id", name="uq_pos_assignments_user_site"),)
+
+    user_id: Mapped[object] = mapped_column(ForeignKey("users.id"), nullable=False)
+    site_id: Mapped[object] = mapped_column(ForeignKey("pos_sites.id"), nullable=False)
+    profile: Mapped[str] = mapped_column(String(100), nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+
+class PosSession(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "pos_sessions"
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    user_id: Mapped[object] = mapped_column(ForeignKey("users.id"), nullable=False)
+    site_id: Mapped[object] = mapped_column(ForeignKey("pos_sites.id"), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 __all__ = [
     "AppMetadata",
     "AuthSession",
@@ -192,6 +220,9 @@ __all__ = [
     "Party",
     "Permission",
     "PermissionOverride",
+    "PosAssignment",
+    "PosSession",
+    "PosSite",
     "Role",
     "RolePermission",
     "User",

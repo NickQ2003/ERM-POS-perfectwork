@@ -6,6 +6,7 @@ import { AppLayout } from '../layouts/AppLayout'
 import { ProtectedRoute } from '../auth/auth'
 import { adminModules } from './modules'
 import { PosPage } from '../pages/PosPage'
+import { posAccess } from '../auth/pos-access'
 
 const DashboardPage = lazy(() =>
   import('../pages/DashboardPage').then((module) => ({ default: module.DashboardPage })),
@@ -67,7 +68,7 @@ function routeElement(element: ReactNode) {
  * La autorización de cada operación sigue siendo responsabilidad del backend.
  */
 export const routes: RouteObject[] = [
-  { path: '/pos', element: <PosPage /> },
+  { path: '/pos', element: <PosPage access={posAccess} /> },
   {
     path: '/',
     element: routeElement(<HomePage />),
