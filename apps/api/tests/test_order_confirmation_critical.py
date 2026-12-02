@@ -183,12 +183,14 @@ async def _order(
     company_id: str,
     variant_ids: list[str],
     quantities: tuple[str, ...],
+    *,
+    channel: str = "pos",
 ) -> tuple[str, list[str]]:
     from app.modules.orders.models import Order, OrderItem
 
     async with factory() as session:
         order = Order(
-            company_id=UUID(company_id), channel="pos", status="draft", created_by=actor_id
+            company_id=UUID(company_id), channel=channel, status="draft", created_by=actor_id
         )
         session.add(order)
         await session.flush()
@@ -354,6 +356,56 @@ async def test_competing_orders_lock_shared_stock_even_with_opposite_variant_ord
             assert sum(
                 (r.quantity for r in reservations if str(r.variant_id) == variant), Decimal(0)
             ) <= Decimal("5")
+
+
+@pytest.mark.parametrize("confirmation_http", [True], indirect=True)
+async def test_storefronts_compete_for_the_same_physical_stock(confirmation_http) -> None:
+    from app.modules.catalog.models import ChannelPrice, ChannelProduct
+
+    client, factory = confirmation_http
+    auth, actor_id = await _owner(client, factory)
+    wholesale, owner, location, variants = await _catalog(factory, actor_id, stock="5")
+    retail, _, _, _ = await _catalog(factory, actor_id)
+    scopes = (
+        (wholesale, "supercupos_web", "25000"),
+        (retail, "perfectwork_web", "38000"),
+    )
+    async with factory() as session:
+        for company, channel, amount in scopes:
+            scope = {
+                "company_id": UUID(company),
+                "variant_id": UUID(variants[0]),
+                "channel": channel,
+            }
+            session.add(ChannelProduct(**scope, is_published=True))
+            session.add(
+                ChannelPrice(
+                    **scope,
+                    amount=Decimal(amount),
+                    currency="COP",
+                    valid_from=datetime.now(UTC) - timedelta(days=1),
+                    changed_by=actor_id,
+                )
+            )
+        await session.commit()
+
+    orders = [
+        await _order(factory, actor_id, company, variants, ("4",), channel=channel)
+        for company, channel, _ in scopes
+    ]
+    results = await asyncio.gather(
+        *(
+            client.post(
+                f"/api/v1/orders/{order}/confirm-stock",
+                json=_payload(items, owner, location),
+                headers={**auth, "Idempotency-Key": f"storefront-{order}"},
+            )
+            for order, items in orders
+        )
+    )
+    assert sorted(result.status_code for result in results) == [200, 409], [
+        result.text for result in results
+    ]
 
 
 @pytest.mark.parametrize("confirmation_http", [True], indirect=True)
