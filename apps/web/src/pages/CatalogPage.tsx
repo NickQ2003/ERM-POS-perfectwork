@@ -28,6 +28,11 @@ type CategoryPage = { data: Category[]; page: number; page_size: number; total: 
 type Channel = 'pos' | 'perfectwork_web' | 'supercupos_web'
 
 const channels: Channel[] = ['pos', 'perfectwork_web', 'supercupos_web']
+const priceChannels: { channel: Channel; title: string }[] = [
+  { channel: 'supercupos_web', title: 'Precio mayorista · Supercupos' },
+  { channel: 'perfectwork_web', title: 'Precio minorista · PerfectWork' },
+  { channel: 'pos', title: 'Precio POS' },
+]
 
 function dateTimeWithZone(value: FormDataEntryValue | null) {
   if (!value) return null
@@ -741,44 +746,45 @@ export function CatalogPage() {
         ))}
         {selectedVariant && (
           <>
-            <form className="identity-form" onSubmit={submitPrice}>
-              <label>
-                Empresa
-                <select name="company_id" required defaultValue="">
-                  <option value="" disabled>
-                    Seleccionar empresa…
-                  </option>
-                  {companies.map((company) => (
-                    <option key={company.id} value={company.id}>
-                      {company.name}
+            {priceChannels.map(({ channel, title }) => (
+              <form
+                className="identity-form"
+                key={channel}
+                aria-label={title}
+                onSubmit={submitPrice}
+              >
+                <h3>{title}</h3>
+                <input type="hidden" name="channel" value={channel} />
+                <label>
+                  Empresa asociada
+                  <select name="company_id" required defaultValue="">
+                    <option value="" disabled>
+                      Seleccionar empresa…
                     </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Canal
-                <select name="channel">
-                  {channels.map((channel) => (
-                    <option key={channel}>{channel}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Precio
-                <input name="amount" type="number" min="0" step="0.01" required />
-              </label>
-              <label>
-                Válido desde
-                <input name="valid_from" type="datetime-local" />
-              </label>
-              <label>
-                Válido hasta
-                <input name="valid_to" type="datetime-local" />
-              </label>
-              <button className="button button--primary" type="submit">
-                Registrar precio
-              </button>
-            </form>
+                    {companies.map((company) => (
+                      <option key={company.id} value={company.id}>
+                        {company.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Precio
+                  <input name="amount" type="number" min="0" step="0.01" required />
+                </label>
+                <label>
+                  Válido desde
+                  <input name="valid_from" type="datetime-local" />
+                </label>
+                <label>
+                  Válido hasta
+                  <input name="valid_to" type="datetime-local" />
+                </label>
+                <button className="button button--primary" type="submit">
+                  Registrar precio
+                </button>
+              </form>
+            ))}
             <form className="identity-form" onSubmit={submitPublication}>
               <label>
                 Empresa
@@ -827,7 +833,10 @@ export function CatalogPage() {
                   <tbody>
                     {prices.map((price) => (
                       <tr key={price.id}>
-                        <td>{price.company_id}</td>
+                        <td>
+                          {companies.find((company) => company.id === price.company_id)?.name ||
+                            price.company_id}
+                        </td>
                         <td>{price.channel}</td>
                         <td>
                           {price.amount} {price.currency}

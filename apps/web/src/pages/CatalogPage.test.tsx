@@ -304,7 +304,10 @@ describe('CatalogPage', () => {
       expect.stringContaining('/catalog/products/product-1/variants?page=1&page_size=100'),
       expect.anything(),
     )
-    expect(screen.getAllByRole('option', { name: 'Tienda Centro' })).toHaveLength(2)
+    expect(screen.getAllByRole('option', { name: 'Tienda Centro' })).toHaveLength(4)
+    expect(screen.getByRole('form', { name: 'Precio mayorista · Supercupos' })).toBeInTheDocument()
+    expect(screen.getByRole('form', { name: 'Precio minorista · PerfectWork' })).toBeInTheDocument()
+    expect(screen.getByRole('form', { name: 'Precio POS' })).toBeInTheDocument()
     expect(screen.queryByLabelText('UUID de empresa')).not.toBeInTheDocument()
     vi.restoreAllMocks()
   })
