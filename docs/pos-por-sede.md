@@ -12,6 +12,28 @@ inyectan un adaptador ficticio; no se usa el login administrativo como alternati
 
 ## Siguiente corte: backend
 
+### Contrato propuesto para conectar `/pos`
+
+La única autenticación del operador será **correo y contraseña**, sin MFA, códigos,
+ni un proveedor adicional de identidad. Se reutiliza la cuenta existente, pero
+una sesión POS no da acceso a la consola administrativa, ni viceversa. La sede
+activa se elige explícitamente, incluso si solo hay una opción.
+
+| Operación propuesta | Contrato |
+| --- | --- |
+| `GET /api/v1/pos/sites` | Antes del login: solo `id` y `name` de sedes habilitadas para POS. No devuelve asignaciones, usuarios ni perfiles. |
+| `POST /api/v1/pos/auth/login` | Recibe `site_id`, `email` y `password`. Devuelve el token POS, `expires_at` en UTC, la sede (`id`, `name`) y el nombre del perfil asignado. Credenciales incorrectas, cuenta inactiva o falta de asignación: mismo `401` y mensaje genérico. Aplica el límite de intentos existente. |
+| `POST /api/v1/pos/auth/logout` | Recibe el token POS y revoca esa sesión. El cliente descarta el token aunque no pueda confirmar la revocación remota. |
+
+El adaptador del frontend traduce `expires_at` a milisegundos para `expiresAt` y
+mantiene el token en memoria. No existe una operación para cambiar la sede de una
+sesión: el operador sale y vuelve a entrar con sus credenciales. No se impone una
+sesión única por sede ni por usuario. El servidor toma la sede de la sesión, no de
+un parámetro que el cliente pueda cambiar. La revocación de la asignación debe
+invalidar el acceso POS sin esperar a que expire el token.
+
+### Orden de implementación
+
 1. Definir sede, su empresa y sus ubicaciones de stock sin confundirlas con canales web ni duplicar inventario. La lista previa al login debe incluir solo identificador y nombre de sedes habilitadas, no perfiles ni cuentas.
 2. Modelar asignación usuario–sede–perfil. Validar credenciales y asignación antes de emitir una sesión POS ligada a una sola sede. Separar sus permisos de los administrativos; no imponer unicidad de sesión por sede.
 3. Validar en cada operación perfil vigente y alcance de sede. Probar acceso cruzado denegado incluso si se cambia el identificador en la petición, y que un token POS no habilite operaciones administrativas.
