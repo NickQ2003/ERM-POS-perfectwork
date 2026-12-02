@@ -1167,9 +1167,14 @@ async def test_draft_order_history_filters_by_company_date_status_and_pagination
     assert first_page.json()[0]["id"] != second_page.json()[0]["id"]
 
     invalid_status = await client.get(
-        f"/api/v1/orders?company_id={company_id}&status=confirmed", headers=auth
+        f"/api/v1/orders?company_id={company_id}&status=invalid", headers=auth
     )
     assert invalid_status.status_code == 422
+    confirmed = await client.get(
+        f"/api/v1/orders?company_id={company_id}&status=confirmed", headers=auth
+    )
+    assert confirmed.status_code == 200
+    assert confirmed.json() == []
 
 
 async def test_draft_order_idempotency_replays_and_rejects_mismatch(

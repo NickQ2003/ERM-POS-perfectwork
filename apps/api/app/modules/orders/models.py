@@ -16,7 +16,7 @@ class Order(UUIDPrimaryKeyMixin, Base):
     __tablename__ = "orders"
     __table_args__ = (
         CheckConstraint("channel IN ('pos', 'perfectwork_web', 'supercupos_web')", name="channel"),
-        CheckConstraint("status = 'draft'", name="draft_only"),
+        CheckConstraint("status IN ('draft', 'confirmed')", name="confirmation_status"),
     )
 
     company_id: Mapped[UUID] = mapped_column(
@@ -33,11 +33,20 @@ class Order(UUIDPrimaryKeyMixin, Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("now()")
     )
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class OrderItem(UUIDPrimaryKeyMixin, Base):
     __tablename__ = "order_items"
-    __table_args__ = (CheckConstraint("quantity > 0", name="positive_quantity"),)
+    __table_args__ = (
+        CheckConstraint("quantity > 0", name="positive_quantity"),
+        CheckConstraint(
+            "(unit_price_snapshot IS NULL AND total_snapshot IS NULL) OR "
+            "(unit_price_snapshot IS NOT NULL AND total_snapshot IS NOT NULL AND "
+            "unit_price_snapshot >= 0 AND total_snapshot >= 0)",
+            name="price_snapshots",
+        ),
+    )
 
     order_id: Mapped[UUID] = mapped_column(
         ForeignKey("orders.id", ondelete="CASCADE"), nullable=False
@@ -46,3 +55,5 @@ class OrderItem(UUIDPrimaryKeyMixin, Base):
         ForeignKey("catalog_variants.id", ondelete="RESTRICT"), nullable=False
     )
     quantity: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False)
+    unit_price_snapshot: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    total_snapshot: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))

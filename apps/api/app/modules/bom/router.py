@@ -20,6 +20,7 @@ from app.modules.bom.schemas import (
     BomVersionView,
     TheoreticalCalculation,
 )
+from app.modules.catalog.locks import lock_catalog_rows
 from app.modules.catalog.models import CatalogVariant
 from app.modules.workflows.router import require_global_owner
 
@@ -99,6 +100,8 @@ async def create_bom_version(
     actor: User = Depends(require_global_owner),
     session: AsyncSession = Depends(get_session),
 ) -> BomVersionView:
+    # Match confirm-stock's catalog-row lock before checking/inserting the template.
+    await lock_catalog_rows(session, {variant_id})
     if await session.get(CatalogVariant, variant_id) is None:
         raise HTTPException(404, "Catalog variant not found")
     component_ids = {item.variant_id for item in payload.components}

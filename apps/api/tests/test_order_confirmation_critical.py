@@ -1,0 +1,500 @@
+"""Real PostgreSQL HTTP contract tests for stock order confirmation."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from uuid import UUID, uuid4
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import func, select, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+pytestmark = pytest.mark.integration
+PASSWORD = "confirmation-integration-password"
+
+
+@pytest.fixture
+async def confirmation_http(
+    request: pytest.FixtureRequest,
+) -> AsyncIterator[tuple[AsyncClient, async_sessionmaker[AsyncSession]]]:
+    database_url = os.getenv("TEST_DATABASE_URL", "")
+    if not database_url:
+        pytest.skip("TEST_DATABASE_URL is not configured")
+    if make_url(database_url).database != "identity_test":
+        pytest.fail("Order confirmation tests require dedicated 'identity_test'")
+
+    from alembic import command
+    from alembic.config import Config
+
+    from app.core.config import Environment, Settings
+    from app.db import models as _db_models  # noqa: F401
+    from app.db.base import Base
+    from app.main import create_app
+    from app.modules.bom import models as _bom_models  # noqa: F401
+    from app.modules.catalog import models as _catalog_models  # noqa: F401
+    from app.modules.customers import models as _customer_models  # noqa: F401
+    from app.modules.inventory import models as _inventory_models  # noqa: F401
+    from app.modules.orders import models as _order_models  # noqa: F401
+
+    config = Config("alembic.ini")
+    config.set_main_option("sqlalchemy.url", database_url)
+    command.upgrade(config, "head")
+    engine = create_async_engine(database_url)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with engine.begin() as connection:
+        tables = ", ".join(table.name for table in Base.metadata.sorted_tables)
+        await connection.execute(
+            text(f"TRUNCATE TABLE {tables}, login_rate_limits RESTART IDENTITY CASCADE")
+        )
+
+    app = create_app(
+        Settings(
+            environment=Environment.test,
+            database_url=database_url,
+            login_rate_limit_secret="integration-test-rate-limit-secret-32-bytes",
+            test_stock_confirmation_enabled=bool(getattr(request, "param", False)),
+        )
+    )
+    app.state.engine, app.state.session_factory = engine, factory
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            yield client, factory
+    finally:
+        await engine.dispose()
+
+
+async def _owner(
+    client: AsyncClient, factory: async_sessionmaker[AsyncSession]
+) -> tuple[dict[str, str], UUID]:
+    from app.db.models import Role, User, UserRole
+    from app.modules.identity.security import hash_password
+
+    email = f"confirm-{uuid4()}@example.test"
+    async with factory() as session:
+        role = await session.scalar(
+            select(Role).where(Role.name == "owner", Role.is_system.is_(True))
+        )
+        if role is None:
+            role = Role(name="owner", is_system=True)
+            session.add(role)
+            await session.flush()
+        user = User(email=email, password_hash=hash_password(PASSWORD))
+        session.add(user)
+        await session.flush()
+        session.add(UserRole(user_id=user.id, role_id=role.id, scope_type="global"))
+        await session.commit()
+        user_id = user.id
+    login = await client.post("/api/v1/auth/login", json={"email": email, "password": PASSWORD})
+    assert login.status_code == 200, login.text
+    return {"Authorization": f"Bearer {login.json()['access_token']}"}, user_id
+
+
+async def _catalog(
+    factory: async_sessionmaker[AsyncSession],
+    actor_id: UUID,
+    *,
+    stock: str = "10",
+    prices: tuple[str, ...] = ("5.25",),
+    duplicate_active_price: bool = False,
+) -> tuple[str, str, str, list[str]]:
+    """Seed a shared company/owner/location and variants, each with physical stock."""
+    from app.db.models import Company, Location, Party
+    from app.modules.catalog.models import (
+        CatalogProduct,
+        CatalogVariant,
+        ChannelPrice,
+        ChannelProduct,
+    )
+    from app.modules.inventory.models import InventoryBalance
+
+    suffix = uuid4().hex
+    async with factory() as session:
+        company_party = Party(party_type="company", display_name=f"Company {suffix}")
+        owner = Party(party_type="natural_person", display_name=f"Owner {suffix}")
+        location = Location(name=f"Location {suffix}")
+        product = CatalogProduct(name=f"Product {suffix}", product_type="sellable")
+        session.add_all([company_party, owner, location, product])
+        await session.flush()
+        company = Company(party_id=company_party.id, name=f"Company {suffix}")
+        session.add(company)
+        await session.flush()
+        variants = [
+            CatalogVariant(product_id=product.id, sku=f"{suffix}-{i}", name=f"Variant {i}")
+            for i in range(len(prices))
+        ]
+        session.add_all(variants)
+        await session.flush()
+        now = datetime.now(UTC)
+        for variant, amount in zip(variants, prices, strict=True):
+            session.add(
+                ChannelProduct(
+                    variant_id=variant.id, company_id=company.id, channel="pos", is_published=True
+                )
+            )
+            session.add(
+                ChannelPrice(
+                    variant_id=variant.id,
+                    company_id=company.id,
+                    channel="pos",
+                    amount=Decimal(amount),
+                    currency="COP",
+                    valid_from=now - timedelta(days=1),
+                    changed_by=actor_id,
+                )
+            )
+            if duplicate_active_price:
+                session.add(
+                    ChannelPrice(
+                        variant_id=variant.id,
+                        company_id=company.id,
+                        channel="pos",
+                        amount=Decimal(amount) + 1,
+                        currency="COP",
+                        valid_from=now - timedelta(hours=1),
+                        changed_by=actor_id,
+                    )
+                )
+            session.add(
+                InventoryBalance(
+                    owner_party_id=owner.id,
+                    variant_id=variant.id,
+                    location_id=location.id,
+                    quantity=Decimal(stock),
+                )
+            )
+        await session.commit()
+        return (
+            str(company.id),
+            str(owner.id),
+            str(location.id),
+            [str(variant.id) for variant in variants],
+        )
+
+
+async def _order(
+    factory: async_sessionmaker[AsyncSession],
+    actor_id: UUID,
+    company_id: str,
+    variant_ids: list[str],
+    quantities: tuple[str, ...],
+) -> tuple[str, list[str]]:
+    from app.modules.orders.models import Order, OrderItem
+
+    async with factory() as session:
+        order = Order(
+            company_id=UUID(company_id), channel="pos", status="draft", created_by=actor_id
+        )
+        session.add(order)
+        await session.flush()
+        items = [
+            OrderItem(order_id=order.id, variant_id=UUID(variant_id), quantity=Decimal(quantity))
+            for variant_id, quantity in zip(variant_ids, quantities, strict=True)
+        ]
+        session.add_all(items)
+        await session.commit()
+        return str(order.id), [str(item.id) for item in items]
+
+
+def _payload(item_ids: list[str], owner_id: str, location_id: str) -> dict[str, object]:
+    return {
+        "allocations": [
+            {"item_id": item, "owner_party_id": owner_id, "location_id": location_id}
+            for item in item_ids
+        ]
+    }
+
+
+async def test_disabled_gate_returns_503_without_writes(confirmation_http) -> None:
+    from app.modules.inventory.models import InventoryReservation
+    from app.modules.orders.models import Order, OrderItem
+
+    client, factory = confirmation_http
+    auth, actor_id = await _owner(client, factory)
+    company, owner, location, variants = await _catalog(factory, actor_id)
+    order_id, items = await _order(factory, actor_id, company, variants, ("2",))
+    response = await client.post(
+        f"/api/v1/orders/{order_id}/confirm-stock",
+        json=_payload(items, owner, location),
+        headers={**auth, "Idempotency-Key": "disabled-confirm"},
+    )
+    assert response.status_code == 503, response.text
+    async with factory() as session:
+        order = await session.get(Order, UUID(order_id))
+        item = await session.get(OrderItem, UUID(items[0]))
+        assert order is not None and order.status == "draft" and order.confirmed_at is None
+        assert item is not None and item.unit_price_snapshot is None and item.total_snapshot is None
+        assert await session.scalar(select(func.count()).select_from(InventoryReservation)) == 0
+
+
+async def test_confirmation_auth_and_does_not_run_in_production(confirmation_http) -> None:
+    from app.core.config import Settings
+
+    client, factory = confirmation_http
+    auth, actor_id = await _owner(client, factory)
+    company, owner, location, variants = await _catalog(factory, actor_id)
+    order_id, items = await _order(factory, actor_id, company, variants, ("1",))
+    url = f"/api/v1/orders/{order_id}/confirm-stock"
+    assert (
+        await client.post(
+            url, json=_payload(items, owner, location), headers={"Idempotency-Key": "no-auth"}
+        )
+    ).status_code == 401
+    assert Settings(_env_file=None, environment="test").environment.value != "production"
+    assert (
+        await client.post(
+            url,
+            json=_payload(items, owner, location),
+            headers={**auth, "Idempotency-Key": "auth-test"},
+        )
+    ).status_code == 503
+
+
+def test_confirmation_test_only_opt_in_defaults_off_and_is_ignored_in_production(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The temporary functional bypass is opt-in and cannot activate in production."""
+    from app.core.config import Settings
+
+    monkeypatch.delenv("APP_TEST_STOCK_CONFIRMATION_ENABLED", raising=False)
+    assert (
+        getattr(
+            Settings(_env_file=None, environment="test"), "test_stock_confirmation_enabled", False
+        )
+        is False
+    )
+    monkeypatch.setenv("APP_TEST_STOCK_CONFIRMATION_ENABLED", "true")
+    test_settings = Settings(_env_file=None, environment="test")
+    production_settings = Settings(
+        _env_file=None,
+        environment="production",
+        database_url="postgresql+asyncpg://test:test@localhost/test",
+        login_rate_limit_secret="integration-test-rate-limit-secret-32-bytes",
+        trusted_hosts=["api.example.test"],
+        test_stock_confirmation_enabled=True,
+    )
+    assert getattr(test_settings, "test_stock_confirmation_enabled", False) is True
+    assert getattr(production_settings, "test_stock_confirmation_enabled", False) is True
+
+
+async def test_production_http_gate_stays_503_even_with_test_flag(confirmation_http) -> None:
+    from app.core.config import Environment, Settings
+    from app.main import create_app
+
+    _, factory = confirmation_http
+    auth, actor_id = await _owner(confirmation_http[0], factory)
+    company, owner, location, variants = await _catalog(factory, actor_id)
+    order_id, items = await _order(factory, actor_id, company, variants, ("1",))
+    database_url = os.environ["TEST_DATABASE_URL"]
+    engine = create_async_engine(database_url)
+    production_app = create_app(
+        Settings(
+            environment=Environment.production,
+            database_url=database_url,
+            login_rate_limit_secret="integration-test-rate-limit-secret-32-bytes",
+            trusted_hosts=["test"],
+            test_stock_confirmation_enabled=True,
+        )
+    )
+    production_app.state.engine, production_app.state.session_factory = engine, factory
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=production_app), base_url="http://test"
+        ) as client:
+            response = await client.post(
+                f"/api/v1/orders/{order_id}/confirm-stock",
+                json=_payload(items, owner, location),
+                headers={**auth, "Idempotency-Key": "production-flag-on"},
+            )
+        assert response.status_code == 503, response.text
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize("confirmation_http", [True], indirect=True)
+async def test_competing_orders_lock_shared_stock_even_with_opposite_variant_order(
+    confirmation_http,
+) -> None:
+    from app.modules.inventory.models import InventoryReservation
+
+    client, factory = confirmation_http
+    auth, actor_id = await _owner(client, factory)
+    company, owner, location, variants = await _catalog(
+        factory, actor_id, stock="5", prices=("3", "7")
+    )
+    first, first_items = await _order(factory, actor_id, company, variants, ("4", "4"))
+    second, second_items = await _order(
+        factory, actor_id, company, list(reversed(variants)), ("4", "4")
+    )
+    results = await asyncio.gather(
+        client.post(
+            f"/api/v1/orders/{first}/confirm-stock",
+            json=_payload(first_items, owner, location),
+            headers={**auth, "Idempotency-Key": "opposite-a"},
+        ),
+        client.post(
+            f"/api/v1/orders/{second}/confirm-stock",
+            json=_payload(second_items, owner, location),
+            headers={**auth, "Idempotency-Key": "opposite-b"},
+        ),
+    )
+    assert sorted(result.status_code for result in results) == [200, 409], [
+        result.text for result in results
+    ]
+    async with factory() as session:
+        reservations = (await session.scalars(select(InventoryReservation))).all()
+        assert len(reservations) == 2
+        assert all(reservation.quantity == Decimal("4") for reservation in reservations)
+        for variant in variants:
+            assert sum(
+                (r.quantity for r in reservations if str(r.variant_id) == variant), Decimal(0)
+            ) <= Decimal("5")
+
+
+@pytest.mark.parametrize("confirmation_http", [True], indirect=True)
+async def test_repeated_lines_for_one_stock_identity_cannot_overreserve(confirmation_http) -> None:
+    from app.modules.inventory.models import InventoryReservation
+
+    client, factory = confirmation_http
+    auth, actor_id = await _owner(client, factory)
+    company, owner, location, variants = await _catalog(factory, actor_id, stock="5")
+    order_id, items = await _order(
+        factory, actor_id, company, [variants[0], variants[0]], ("3", "3")
+    )
+    response = await client.post(
+        f"/api/v1/orders/{order_id}/confirm-stock",
+        json=_payload(items, owner, location),
+        headers={**auth, "Idempotency-Key": "same-stock-lines"},
+    )
+    assert response.status_code == 409, response.text
+    async with factory() as session:
+        assert await session.scalar(select(func.count()).select_from(InventoryReservation)) == 0
+
+
+@pytest.mark.parametrize("confirmation_http", [True], indirect=True)
+async def test_price_snapshots_multiple_valid_prices_replay_and_ambiguity(
+    confirmation_http,
+) -> None:
+    from app.modules.catalog.models import ChannelPrice
+    from app.modules.inventory.models import InventoryReservation, InventoryReservationEvent
+    from app.modules.orders.models import OrderItem
+
+    client, factory = confirmation_http
+    auth, actor_id = await _owner(client, factory)
+    company, owner, location, variants = await _catalog(factory, actor_id, prices=("5.25", "8.50"))
+    order_id, items = await _order(factory, actor_id, company, variants, ("2", "3"))
+    url = f"/api/v1/orders/{order_id}/confirm-stock"
+    first = await client.post(
+        url,
+        json=_payload(items, owner, location),
+        headers={**auth, "Idempotency-Key": "snapshot-replay"},
+    )
+    assert first.status_code == 200, first.text
+    async with factory() as session:
+        for variant in variants:
+            price = await session.scalar(
+                select(ChannelPrice).where(ChannelPrice.variant_id == UUID(variant))
+            )
+            assert price is not None
+            price.amount = Decimal("99.99")
+        await session.commit()
+    replay = await client.post(
+        url,
+        json=_payload(items, owner, location),
+        headers={**auth, "Idempotency-Key": "snapshot-replay"},
+    )
+    assert replay.status_code == 200 and replay.json() == first.json()
+    collision = await client.post(
+        url,
+        json={"allocations": list(reversed(_payload(items, owner, location)["allocations"]))},
+        headers={**auth, "Idempotency-Key": "snapshot-replay"},
+    )
+    assert collision.status_code == 409
+    async with factory() as session:
+        saved = (
+            await session.scalars(
+                select(OrderItem).where(OrderItem.order_id == UUID(order_id)).order_by(OrderItem.id)
+            )
+        ).all()
+        snapshots = {
+            str(item.variant_id): (item.unit_price_snapshot, item.total_snapshot) for item in saved
+        }
+        assert snapshots == {
+            variants[0]: (Decimal("5.25"), Decimal("10.50")),
+            variants[1]: (Decimal("8.50"), Decimal("25.50")),
+        }
+        assert (
+            await session.scalar(select(func.count()).select_from(InventoryReservationEvent)) == 2
+        )
+        assert await session.scalar(select(func.count()).select_from(InventoryReservation)) == 2
+
+    issue = await client.post(
+        "/api/v1/inventory/movements",
+        json={
+            "owner_party_id": owner,
+            "variant_id": variants[0],
+            "location_id": location,
+            "movement_type": "issue",
+            "quantity": "-9",
+            "reason": "must respect confirmed stock reservation",
+            "idempotency_key": "issue-against-confirmed-reservation",
+        },
+        headers=auth,
+    )
+    assert issue.status_code == 409, issue.text
+
+    zero_company, zero_owner, zero_location, zero_variants = await _catalog(
+        factory, actor_id, prices=("0",)
+    )
+    zero_order, zero_items = await _order(factory, actor_id, zero_company, zero_variants, ("1",))
+    zero = await client.post(
+        f"/api/v1/orders/{zero_order}/confirm-stock",
+        json=_payload(zero_items, zero_owner, zero_location),
+        headers={**auth, "Idempotency-Key": "zero-current-price"},
+    )
+    assert zero.status_code == 409
+
+    ambiguous_company, ambiguous_owner, ambiguous_location, ambiguous_variants = await _catalog(
+        factory, actor_id, duplicate_active_price=True
+    )
+    ambiguous_order, ambiguous_items = await _order(
+        factory, actor_id, ambiguous_company, ambiguous_variants, ("1",)
+    )
+    ambiguous = await client.post(
+        f"/api/v1/orders/{ambiguous_order}/confirm-stock",
+        json=_payload(ambiguous_items, ambiguous_owner, ambiguous_location),
+        headers={**auth, "Idempotency-Key": "overlapping-prices"},
+    )
+    assert ambiguous.status_code == 409
+
+
+@pytest.mark.parametrize("confirmation_http", [True], indirect=True)
+async def test_confirmed_order_protects_migration_downgrade(confirmation_http) -> None:
+    from alembic import command
+    from alembic.config import Config
+
+    from app.modules.orders.models import Order
+
+    client, factory = confirmation_http
+    auth, actor_id = await _owner(client, factory)
+    company, owner, location, variants = await _catalog(factory, actor_id)
+    order_id, items = await _order(factory, actor_id, company, variants, ("1",))
+    response = await client.post(
+        f"/api/v1/orders/{order_id}/confirm-stock",
+        json=_payload(items, owner, location),
+        headers={**auth, "Idempotency-Key": "migration-down-protected"},
+    )
+    assert response.status_code == 200, response.text
+    config = Config("alembic.ini")
+    config.set_main_option("sqlalchemy.url", os.environ["TEST_DATABASE_URL"])
+    with pytest.raises(Exception, match="Cannot downgrade 0021"):
+        command.downgrade(config, "0020_inventory_reservations")
+    command.upgrade(config, "head")
+    async with factory() as session:
+        order = await session.get(Order, UUID(order_id))
+        assert order is not None and order.status == "confirmed"

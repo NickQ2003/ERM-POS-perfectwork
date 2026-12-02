@@ -29,6 +29,8 @@ Backend API for **AdminGranFormato** (PerfectWork and Supercupos).
 
 * Operative endpoints: `/health` (liveness) and `/ready` (readiness).
 * Business endpoints are exposed under `/api/v1` and will grow sprint by sprint.
+* `POST /api/v1/orders/{order_id}/confirm-stock` is experimental stock reservation only;
+  it does not record payment, create a cash effect, or represent a fiscal sale.
 """
 
 

@@ -1,4 +1,4 @@
-"""Create and read draft orders; no confirmation, pricing, payment, or stock behavior."""
+"""Draft orders and experimental stock-only confirmation."""
 
 from __future__ import annotations
 
@@ -9,18 +9,32 @@ from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Company, IdempotencyKey, Role, User, UserRole
+from app.core.config import Environment
+from app.db.models import Company, IdempotencyKey, Location, Party, Role, User, UserRole
 from app.db.session import get_session
 from app.modules.audit import record_operation
-from app.modules.catalog.models import CatalogProduct, CatalogVariant, ChannelProduct
+from app.modules.catalog.locks import lock_catalog_rows
+from app.modules.catalog.models import (
+    CatalogProduct,
+    CatalogVariant,
+    ChannelPrice,
+    ChannelProduct,
+)
 from app.modules.customers.models import Customer
 from app.modules.identity.router import current_user
+from app.modules.inventory.models import (
+    InventoryBalance,
+    InventoryReservation,
+    InventoryReservationEvent,
+    InventoryReservationOperation,
+)
+from app.modules.inventory.schemas import ReservationView
 from app.modules.orders.models import Order, OrderItem
 
 router = APIRouter(prefix="/orders", tags=["orders"])
@@ -61,6 +75,8 @@ class OrderItemView(BaseModel):
     id: UUID
     variant_id: UUID
     quantity: Decimal
+    unit_price_snapshot: Decimal | None = None
+    total_snapshot: Decimal | None = None
 
 
 class OrderItemQuantityUpdate(BaseModel):
@@ -85,6 +101,29 @@ class OrderView(BaseModel):
     items: list[OrderItemView]
 
 
+class StockAllocation(BaseModel):
+    item_id: UUID
+    owner_party_id: UUID
+    location_id: UUID
+
+
+class StockConfirmationInput(BaseModel):
+    allocations: list[StockAllocation] = Field(min_length=1, max_length=100)
+
+
+class ConfirmedOrderView(OrderView):
+    confirmed_at: datetime
+    prices: list[dict[str, object]]
+
+
+def _exact_cop_total(unit_price: Decimal, quantity: Decimal) -> Decimal:
+    total = unit_price * quantity
+    quantized = total.quantize(Decimal("0.01"))
+    if total != quantized:
+        raise HTTPException(422, "COP total must be an exact number of centavos")
+    return quantized
+
+
 async def _view(session: AsyncSession, order: Order) -> OrderView:
     items = (
         await session.scalars(
@@ -100,10 +139,286 @@ async def _view(session: AsyncSession, order: Order) -> OrderView:
         created_by=order.created_by,
         created_at=order.created_at,
         items=[
-            OrderItemView(id=item.id, variant_id=item.variant_id, quantity=item.quantity)
+            OrderItemView(
+                id=item.id,
+                variant_id=item.variant_id,
+                quantity=item.quantity,
+                unit_price_snapshot=item.unit_price_snapshot,
+                total_snapshot=item.total_snapshot,
+            )
             for item in items
         ],
     )
+
+
+@router.post("/{order_id}/confirm-stock", response_model=ConfirmedOrderView)
+async def confirm_stock(
+    order_id: UUID,
+    payload: StockConfirmationInput,
+    request: Request,
+    idempotency_key: str = Header(..., alias="Idempotency-Key", min_length=1, max_length=255),
+    actor: User = Depends(require_global_owner),
+    session: AsyncSession = Depends(get_session),
+) -> ConfirmedOrderView:
+    """Experimental stock reservation only; this is not a fiscal sale."""
+    settings = request.app.state.settings
+    if settings.environment != Environment.test or not settings.test_stock_confirmation_enabled:
+        raise HTTPException(503, "Stock confirmation is temporarily unavailable")
+    # Isolated test environments may exercise the implementation; all other
+    # environments remain fail-closed until the flow is explicitly approved.
+    canonical = json.dumps(
+        {
+            "actor_id": str(actor.id),
+            "order_id": str(order_id),
+            "payload": payload.model_dump(mode="json"),
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    fingerprint = hashlib.sha256(canonical.encode()).hexdigest()
+    scope = f"orders:confirm-stock:{order_id}"
+    await session.execute(
+        insert(IdempotencyKey)
+        .values(scope=scope, idempotency_key=idempotency_key, request_fingerprint=fingerprint)
+        .on_conflict_do_nothing(
+            index_elements=[IdempotencyKey.scope, IdempotencyKey.idempotency_key]
+        )
+    )
+    key = await session.scalar(
+        select(IdempotencyKey)
+        .where(IdempotencyKey.scope == scope, IdempotencyKey.idempotency_key == idempotency_key)
+        .with_for_update()
+    )
+    if key is None:
+        raise HTTPException(500, "Unable to reserve idempotency key")
+    if key.request_fingerprint != fingerprint:
+        raise HTTPException(409, "Idempotency-Key conflict")
+    if key.response_body is not None:
+        return ConfirmedOrderView.model_validate(key.response_body)
+
+    order = await session.scalar(select(Order).where(Order.id == order_id).with_for_update())
+    if order is None:
+        raise HTTPException(404, "Order not found")
+    if order.status != "draft":
+        raise HTTPException(409, "Only draft orders can be confirmed")
+    items = list(
+        (
+            await session.scalars(
+                select(OrderItem)
+                .where(OrderItem.order_id == order.id)
+                .order_by(OrderItem.id)
+                .with_for_update()
+            )
+        ).all()
+    )
+    allocations = {allocation.item_id: allocation for allocation in payload.allocations}
+    if len(allocations) != len(payload.allocations) or set(allocations) != {
+        item.id for item in items
+    }:
+        raise HTTPException(422, "Provide exactly one allocation for every order item")
+    if not request.app.state.settings.inventory_reservations_enabled:
+        raise HTTPException(503, "Inventory reservations are disabled")
+    if len(items) > 100:
+        raise HTTPException(422, "Orders with more than 100 items cannot be confirmed")
+
+    now = datetime.now(UTC)
+    prices: list[dict[str, object]] = []
+    # Acquire catalog row advisory locks globally by UUID before row locks. Catalog
+    # mutation routes use the same catalog-row key to prevent lock-order inversions.
+    variant_ids = sorted({item.variant_id for item in items}, key=str)
+    variants_by_id: dict[UUID, CatalogVariant] = {}
+    for variant_id in variant_ids:
+        variant = await session.scalar(
+            select(CatalogVariant).where(CatalogVariant.id == variant_id)
+        )
+        if variant is None:
+            raise HTTPException(422, "Variant must be active and not deleted")
+        variants_by_id[variant_id] = variant
+    await lock_catalog_rows(
+        session,
+        {
+            row_id
+            for variant in variants_by_id.values()
+            for row_id in (variant.id, variant.product_id)
+        },
+    )
+
+    price_lock_keys = sorted(
+        {
+            "catalog-price:"
+            + ":".join(map(str, (item.variant_id, order.company_id, order.channel)))
+            for item in items
+        }
+    )
+    for lock_key in price_lock_keys:
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": lock_key}
+        )
+
+    # Validate all commercial and inventory identities before making any writes.
+    work: list[tuple[OrderItem, StockAllocation, Decimal]] = []
+    for item in items:
+        variant = await session.scalar(
+            select(CatalogVariant).where(CatalogVariant.id == item.variant_id).with_for_update()
+        )
+        if variant is None or not variant.is_active or variant.deleted_at is not None:
+            raise HTTPException(422, "Variant must be active and not deleted")
+        product = await session.scalar(
+            select(CatalogProduct).where(CatalogProduct.id == variant.product_id).with_for_update()
+        )
+        if product is None or not product.is_active or product.deleted_at is not None:
+            raise HTTPException(422, "Product must be active and not deleted")
+        if product.product_type != "sellable":
+            raise HTTPException(422, "Only explicit sellable stock variants can be confirmed")
+        from app.modules.bom.models import BomTemplate
+
+        if (
+            await session.scalar(
+                select(BomTemplate.id).where(BomTemplate.variant_id == item.variant_id)
+            )
+            is not None
+        ):
+            raise HTTPException(422, "Manufactured or customized variants are not supported")
+        published = await session.scalar(
+            select(ChannelProduct.id).where(
+                ChannelProduct.variant_id == item.variant_id,
+                ChannelProduct.company_id == order.company_id,
+                ChannelProduct.channel == order.channel,
+                ChannelProduct.is_published.is_(True),
+            )
+        )
+        if published is None:
+            raise HTTPException(422, "Variant is not published for this company and channel")
+        matches = list(
+            (
+                await session.scalars(
+                    select(ChannelPrice)
+                    .where(
+                        ChannelPrice.variant_id == item.variant_id,
+                        ChannelPrice.company_id == order.company_id,
+                        ChannelPrice.channel == order.channel,
+                        ChannelPrice.currency == "COP",
+                        ChannelPrice.valid_from <= now,
+                        (ChannelPrice.valid_to.is_(None) | (ChannelPrice.valid_to > now)),
+                    )
+                    .order_by(ChannelPrice.id)
+                    .with_for_update()
+                )
+            ).all()
+        )
+        if len(matches) != 1 or matches[0].amount <= 0:
+            raise HTTPException(409, "Exactly one positive COP price must be active")
+        allocation = allocations[item.id]
+        party = await session.get(Party, allocation.owner_party_id)
+        if party is None or party.party_type != "natural_person":
+            raise HTTPException(422, "Explicit owner must be a natural_person party")
+        if await session.get(Location, allocation.location_id) is None:
+            raise HTTPException(422, "Explicit inventory location does not exist")
+        work.append((item, allocation, matches[0].amount))
+
+    # Lock exact stock advisory keys shared with inventory mutations, globally ordered.
+    lock_keys = sorted(
+        {
+            "inventory-stock:"
+            + ":".join(map(str, (a.owner_party_id, item.variant_id, a.location_id)))
+            for item, a, _ in work
+        }
+    )
+    for lock_key in lock_keys:
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": lock_key}
+        )
+
+    demand_by_stock_key: dict[tuple[UUID, UUID, UUID], Decimal] = {}
+    for item, allocation, _ in work:
+        stock_key = (allocation.owner_party_id, item.variant_id, allocation.location_id)
+        demand_by_stock_key[stock_key] = (
+            demand_by_stock_key.get(stock_key, Decimal("0")) + item.quantity
+        )
+
+    for owner_id, variant_id, location_id in sorted(
+        demand_by_stock_key, key=lambda key: tuple(map(str, key))
+    ):
+        allocation_demand = demand_by_stock_key[(owner_id, variant_id, location_id)]
+        physical = await session.scalar(
+            select(InventoryBalance.quantity).where(
+                InventoryBalance.owner_party_id == owner_id,
+                InventoryBalance.variant_id == variant_id,
+                InventoryBalance.location_id == location_id,
+            )
+        ) or Decimal("0")
+        reserved = await session.scalar(
+            select(func.coalesce(func.sum(InventoryReservation.quantity), 0)).where(
+                InventoryReservation.owner_party_id == owner_id,
+                InventoryReservation.variant_id == variant_id,
+                InventoryReservation.location_id == location_id,
+                InventoryReservation.status == "active",
+            )
+        ) or Decimal("0")
+        if physical - reserved < allocation_demand:
+            raise HTTPException(409, "Insufficient available inventory")
+
+    for item, allocation, unit_price in work:
+        total = _exact_cop_total(unit_price, item.quantity)
+        item.unit_price_snapshot = unit_price
+        item.total_snapshot = total
+        reservation_key = f"order-confirm:{order.id}:{item.id}"
+        reservation = InventoryReservation(
+            owner_party_id=allocation.owner_party_id,
+            variant_id=item.variant_id,
+            location_id=allocation.location_id,
+            quantity=item.quantity,
+            reference=f"order:{order.id}:item:{item.id}",
+            reason="Experimental stock order confirmation",
+            idempotency_key=reservation_key,
+            request_fingerprint=hashlib.sha256(reservation_key.encode()).hexdigest(),
+            created_by=actor.id,
+        )
+        session.add(reservation)
+        await session.flush()
+        session.add(
+            InventoryReservationOperation(
+                scope="reserve",
+                idempotency_key=reservation_key,
+                actor_id=actor.id,
+                request_fingerprint=reservation.request_fingerprint,
+                reservation_id=reservation.id,
+                response_body=ReservationView.model_validate(
+                    reservation, from_attributes=True
+                ).model_dump(mode="json"),
+            )
+        )
+        session.add(
+            InventoryReservationEvent(
+                reservation_id=reservation.id, action="reserved", actor_id=actor.id
+            )
+        )
+        prices.append(
+            {
+                "item_id": str(item.id),
+                "unit_price": str(unit_price),
+                "total": str(total),
+                "currency": "COP",
+            }
+        )
+
+    order.status = "confirmed"
+    order.confirmed_at = now
+    await session.flush()
+    await record_operation(
+        session,
+        action="order.stock_confirmed",
+        actor_id=actor.id,
+        resource_type="order",
+        resource_id=order.id,
+        company_id=order.company_id,
+    )
+    base = await _view(session, order)
+    response = ConfirmedOrderView(**base.model_dump(), confirmed_at=now, prices=prices)
+    key.response_status = 200
+    key.response_body = response.model_dump(mode="json")
+    key.completed_at = now
+    return response
 
 
 @router.post("", response_model=OrderView, status_code=201)
@@ -222,7 +537,7 @@ async def create_order(
 @router.get("", response_model=list[OrderView])
 async def list_orders(
     company_id: UUID,
-    status: Literal["draft"] = "draft",
+    status: Literal["draft", "confirmed"] = "draft",
     created_from: datetime | None = None,
     created_to: datetime | None = None,
     limit: int = Query(default=50, ge=1, le=100),

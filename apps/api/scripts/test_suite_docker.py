@@ -11,8 +11,10 @@ IMAGE = "python:3.12-slim"
 POSTGRES_IMAGE = "postgres:16-alpine"
 
 
-def run(command: list[str], *, capture: bool = False) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(command, check=True, text=True, capture_output=capture)
+def run(
+    command: list[str], *, capture: bool = False, timeout: int = 180
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(command, check=True, text=True, capture_output=capture, timeout=timeout)
 
 
 def main() -> int:
@@ -60,6 +62,7 @@ def main() -> int:
                 ],
                 check=False,
                 capture_output=True,
+                timeout=10,
             )
             if ready.returncode == 0:
                 break
@@ -89,15 +92,21 @@ def main() -> int:
                 "sh",
                 "-ec",
                 "pip install --no-cache-dir -q -r requirements.txt -r requirements-dev.txt; "
-                "pytest -q; ruff check app tests; ruff format --check app tests; mypy",
-            ]
+                "pytest -v -o faulthandler_timeout=60; "
+                "ruff check app tests; ruff format --check app tests; mypy",
+            ],
+            timeout=900,
         )
     finally:
-        subprocess.run(["docker", "rm", "--force", postgres], check=False, capture_output=True)
-        subprocess.run(
-            ["docker", "rm", "--force", test_container], check=False, capture_output=True
-        )
-        subprocess.run(["docker", "network", "rm", network], check=False, capture_output=True)
+        for command in (
+            ["docker", "rm", "--force", test_container],
+            ["docker", "rm", "--force", postgres],
+            ["docker", "network", "rm", network],
+        ):
+            try:
+                subprocess.run(command, check=False, capture_output=True, timeout=30)
+            except subprocess.TimeoutExpired:
+                print(f"Docker cleanup timed out: {command[-1]}", flush=True)
     return 0
 
 
@@ -106,3 +115,5 @@ if __name__ == "__main__":
         raise SystemExit(main())
     except subprocess.CalledProcessError as error:
         raise SystemExit(error.returncode) from error
+    except subprocess.TimeoutExpired as error:
+        raise SystemExit(f"Docker test runner exceeded its {error.timeout:g}s limit") from None

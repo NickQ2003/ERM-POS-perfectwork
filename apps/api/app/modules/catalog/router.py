@@ -9,13 +9,14 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Role, User, UserRole
 from app.db.session import get_session
+from app.modules.catalog.locks import lock_catalog_rows
 from app.modules.catalog.models import (
     CatalogAttribute,
     CatalogCategory,
@@ -28,6 +29,15 @@ from app.modules.catalog.models import (
 from app.modules.identity.router import current_user
 
 router = APIRouter(prefix="/catalog", tags=["catalog"])
+
+
+async def _lock_price_scope(
+    session: AsyncSession, variant_id: UUID, company_id: UUID, channel: str
+) -> None:
+    key = f"catalog-price:{variant_id}:{company_id}:{channel}"
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": key}
+    )
 
 
 async def require_global_owner(
@@ -381,6 +391,14 @@ async def patch_product(
     _: User = Depends(require_global_owner),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, object]:
+    child_ids = set(
+        (
+            await session.scalars(
+                select(CatalogVariant.id).where(CatalogVariant.product_id == product_id)
+            )
+        ).all()
+    )
+    await lock_catalog_rows(session, child_ids | {product_id})
     product = await session.scalar(
         select(CatalogProduct).where(CatalogProduct.id == product_id).with_for_update()
     )
@@ -463,8 +481,11 @@ async def create_variant(
     _: User = Depends(require_global_owner),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, str]:
-    product = await session.get(CatalogProduct, product_id)
-    if product is None or product.deleted_at is not None:
+    await lock_catalog_rows(session, {product_id})
+    product = await session.scalar(
+        select(CatalogProduct).where(CatalogProduct.id == product_id).with_for_update()
+    )
+    if product is None or product.deleted_at is not None or not product.is_active:
         raise HTTPException(404, "Product not found")
     variant = CatalogVariant(product_id=product_id, **payload.model_dump())
     session.add(variant)
@@ -487,6 +508,7 @@ async def patch_variant(
     _: User = Depends(require_global_owner),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, object]:
+    await lock_catalog_rows(session, {variant_id})
     variant = await session.get(CatalogVariant, variant_id)
     if variant is None or variant.deleted_at is not None:
         raise HTTPException(404, "Variant not found")
@@ -528,6 +550,7 @@ async def set_publication(
     _: User = Depends(require_global_owner),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, object]:
+    await _lock_price_scope(session, variant_id, payload.company_id, payload.channel)
     if await session.get(CatalogVariant, variant_id) is None:
         raise HTTPException(404, "Variant not found")
     company_product = await session.scalar(
@@ -572,6 +595,7 @@ async def create_price(
     actor: User = Depends(require_global_owner),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, object]:
+    await _lock_price_scope(session, variant_id, payload.company_id, payload.channel)
     if await session.get(CatalogVariant, variant_id) is None:
         raise HTTPException(404, "Variant not found")
     starts = payload.valid_from or datetime.now(UTC)
@@ -631,6 +655,14 @@ async def soft_delete_product(
     _: User = Depends(require_global_owner),
     session: AsyncSession = Depends(get_session),
 ) -> Response:
+    child_ids = set(
+        (
+            await session.scalars(
+                select(CatalogVariant.id).where(CatalogVariant.product_id == product_id)
+            )
+        ).all()
+    )
+    await lock_catalog_rows(session, child_ids | {product_id})
     product = await session.get(CatalogProduct, product_id)
     if product is None or product.deleted_at is not None:
         raise HTTPException(404, "Product not found")
@@ -659,6 +691,7 @@ async def soft_delete_variant(
     _: User = Depends(require_global_owner),
     session: AsyncSession = Depends(get_session),
 ) -> Response:
+    await lock_catalog_rows(session, {variant_id})
     variant = await session.get(CatalogVariant, variant_id)
     if variant is None or variant.deleted_at is not None:
         raise HTTPException(404, "Variant not found")
