@@ -1,5 +1,21 @@
 # Estado del proyecto
 
+## Actualización: consola NEXUS y piloto local POS
+
+El corte actual y sus decisiones se registran en
+[Plan de avance](plan-avance.md). La consola administrativa dispone de
+catálogo, precios por canal, imágenes privadas, borradores y reservas con
+liberación. El piloto agrega acceso con contraseña por sede, caja declarativa,
+consulta de inventario compartido y creación de borradores POS. Las
+operaciones POS nuevas están desactivadas por defecto. Solo se habilitaron con
+datos ficticios en una demo local separada.
+
+La confirmación de stock sigue limitada a pruebas. No se habilitaron ventas,
+cobros ni publicación pública. Para el estado del alcance POS y su
+configuración, consultar [POS por sede](pos-por-sede.md).
+
+## Historial de estado
+
 **Corte documental:** 2026-11-30.
 
 **Estado:** fundación y flujos experimentales presentes; no listos para producción.
