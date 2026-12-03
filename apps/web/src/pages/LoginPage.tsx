@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
 import { useAuth } from '../auth/auth-context'
+import { AccessLayout } from '../layouts/AccessLayout'
 
 export function LoginPage() {
   const { login, loading, error } = useAuth()
@@ -10,8 +11,12 @@ export function LoginPage() {
   const [password, setPassword] = useState('')
   const navigate = useNavigate()
   const location = useLocation()
+  const from = (location.state as { from?: { pathname: string; search: string } } | null)?.from
+  const pathname = from?.pathname
   const destination =
-    (location.state as { from?: { pathname?: string } } | null)?.from?.pathname ?? '/app'
+    pathname === '/app' || pathname?.startsWith('/app/')
+      ? `${pathname}${from?.search ?? ''}`
+      : '/app'
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -19,11 +24,10 @@ export function LoginPage() {
   }
 
   return (
-    <main className="page page--centered">
-      <section className="panel login-panel" aria-labelledby="login-title">
-        <h1 id="login-title">Iniciar sesión</h1>
-        <form onSubmit={submit}>
-          <label htmlFor="email">Correo</label>
+    <AccessLayout title="Iniciar sesión" context="Consola administrativa">
+      <form className="access-form" onSubmit={submit}>
+        <label>
+          Correo
           <input
             id="email"
             type="email"
@@ -32,7 +36,9 @@ export function LoginPage() {
             value={email}
             onChange={(event) => setEmail(event.target.value)}
           />
-          <label htmlFor="password">Contraseña</label>
+        </label>
+        <label>
+          Contraseña
           <input
             id="password"
             type="password"
@@ -41,12 +47,16 @@ export function LoginPage() {
             value={password}
             onChange={(event) => setPassword(event.target.value)}
           />
-          {error && <p role="alert">{error}</p>}
-          <button className="button button--primary" type="submit" disabled={loading}>
-            {loading ? 'Ingresando…' : 'Iniciar sesión'}
-          </button>
-        </form>
-      </section>
-    </main>
+        </label>
+        {error && (
+          <p className="notice notice--error" role="alert">
+            {error}
+          </p>
+        )}
+        <button className="button button--primary" type="submit" disabled={loading}>
+          {loading ? 'Ingresando…' : 'Iniciar sesión'}
+        </button>
+      </form>
+    </AccessLayout>
   )
 }

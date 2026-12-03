@@ -1,8 +1,21 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 
+import { AccessLayout } from '../layouts/AccessLayout'
+import type { PosCashAccess } from '../auth/pos-cash'
+import { PosCashPanel } from './PosCashPanel'
+import { PosDraftsPanel } from './PosDraftsPanel'
+import type { PosDraftsAccess } from './PosDraftsPanel'
+
 type Site = { id: string; name: string }
-type Session = { site: Site; profile: string; expiresAt: number; close: () => Promise<void> }
+type Session = {
+  site: Site
+  profile: string
+  expiresAt: number
+  close: () => Promise<void>
+  cash?: PosCashAccess
+  drafts?: PosDraftsAccess
+}
 export type PosAccess = {
   sites: (signal: AbortSignal) => Promise<Site[]>
   login: (input: { siteId: string; email: string; password: string }) => Promise<Session>
@@ -10,16 +23,13 @@ export type PosAccess = {
 
 export function PosPage({ access }: { access?: PosAccess }) {
   return (
-    <main className="page">
-      <section className="panel">
-        <h1>Punto de venta</h1>
-        {access ? (
-          <PosLogin access={access} />
-        ) : (
-          <p>El acceso POS por sede aún no está disponible.</p>
-        )}
-      </section>
-    </main>
+    <AccessLayout title="Punto de venta" context="Acceso por sede">
+      {access ? (
+        <PosLogin access={access} />
+      ) : (
+        <p>El acceso POS por sede aún no está disponible.</p>
+      )}
+    </AccessLayout>
   )
 }
 
@@ -28,6 +38,11 @@ function PosLogin({ access }: { access: PosAccess }) {
   const [session, setSession] = useState<Session | null>(null)
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
+  const [sitesAttempt, setSitesAttempt] = useState(0)
+  const expire = useCallback(() => {
+    setSession(null)
+    setError('La sesión POS venció. Inicia sesión nuevamente.')
+  }, [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -40,19 +55,13 @@ function PosLogin({ access }: { access: PosAccess }) {
       },
     )
     return () => controller.abort()
-  }, [access])
+  }, [access, sitesAttempt])
 
   useEffect(() => {
     if (!session) return
-    const timer = window.setTimeout(
-      () => {
-        setSession(null)
-        setError('La sesión POS venció. Inicia sesión nuevamente.')
-      },
-      Math.max(0, session.expiresAt - Date.now()),
-    )
+    const timer = window.setTimeout(expire, Math.max(0, session.expiresAt - Date.now()))
     return () => window.clearTimeout(timer)
-  }, [session])
+  }, [expire, session])
 
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -97,21 +106,42 @@ function PosLogin({ access }: { access: PosAccess }) {
 
   return (
     <>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p className="notice notice--error" role="alert">
+          {error}
+        </p>
+      )}
       {session ? (
         <>
-          <p>Sede: {session.site.name}</p>
-          <p>Perfil: {session.profile}</p>
-          <button type="button" onClick={() => void logout(session)}>
-            Cerrar sesión o cambiar de sede
-          </button>
+          <section className="access-session" aria-label="Sesión POS activa">
+            <p>Sede: {session.site.name}</p>
+            <p>Perfil: {session.profile}</p>
+            <button className="button" type="button" onClick={() => void logout(session)}>
+              Cerrar sesión o cambiar de sede
+            </button>
+          </section>
+          {session.cash && <PosCashPanel cash={session.cash} onExpired={expire} />}
+          {session.drafts && <PosDraftsPanel access={session.drafts} onExpired={expire} />}
         </>
       ) : !sites ? (
-        !error && <p role="status">Consultando sedes…</p>
+        error ? (
+          <button
+            className="button"
+            type="button"
+            onClick={() => {
+              setError('')
+              setSitesAttempt((attempt) => attempt + 1)
+            }}
+          >
+            Reintentar consulta de sedes
+          </button>
+        ) : (
+          <p role="status">Consultando sedes…</p>
+        )
       ) : sites.length === 0 ? (
         <p>No hay sedes POS disponibles.</p>
       ) : (
-        <form className="identity-form" onSubmit={(event) => void login(event)}>
+        <form className="access-form" onSubmit={(event) => void login(event)} aria-busy={pending}>
           <fieldset disabled={pending}>
             <label>
               Sede de origen
@@ -132,7 +162,9 @@ function PosLogin({ access }: { access: PosAccess }) {
               Contraseña
               <input name="password" type="password" autoComplete="current-password" required />
             </label>
-            <button type="submit">Iniciar sesión POS</button>
+            <button className="button button--primary" type="submit">
+              {pending ? 'Espera un momento…' : 'Iniciar sesión POS'}
+            </button>
           </fieldset>
         </form>
       )}
