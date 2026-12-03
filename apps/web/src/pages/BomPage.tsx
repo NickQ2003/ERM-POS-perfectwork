@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { useAuth } from '../auth/auth-context'
+import './nexus-pages.css'
 
 type Variant = { id: string; product_id: string; sku: string; name: string; product_name: string }
 type Page<T> = { data: T[]; total: number; page: number; page_size: number }
@@ -143,7 +144,7 @@ export function BomPage() {
   }
 
   return (
-    <div className="page">
+    <div className="page page--nexus">
       <header className="page-header">
         <p className="eyebrow">Producción · Definición</p>
         <h1>Recetas BOM</h1>

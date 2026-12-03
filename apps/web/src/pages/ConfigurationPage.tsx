@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { useAuth } from '../auth/auth-context'
+import './nexus-pages.css'
 
 type Company = { id: string; name: string }
 type Owner = { id: string; display_name: string }
@@ -168,7 +169,7 @@ export function ConfigurationPage() {
   }
 
   return (
-    <div className="page">
+    <div className="page page--nexus">
       <header className="page-header">
         <p className="eyebrow">Administración · Propietario global</p>
         <h1>Configuración de entidades</h1>

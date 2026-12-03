@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { useAuth } from '../auth/auth-context'
+import './nexus-pages.css'
 
 type Company = { id: string; name: string }
 type Customer = { id: string; name: string }
@@ -61,6 +62,9 @@ export function DraftOrdersPage() {
   const [addItemError, setAddItemError] = useState('')
   const [removeItemDraft, setRemoveItemDraft] = useState<RemoveItemDraft | null>(null)
   const [removingItemId, setRemovingItemId] = useState('')
+  const removeCancelRef = useRef<HTMLButtonElement>(null)
+  const removeTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const orderListHeadingRef = useRef<HTMLHeadingElement>(null)
   const addItemInFlight = useRef(false)
   const pendingCreate = useRef<{ body: string; key: string } | null>(null)
   const createInFlight = useRef(false)
@@ -69,6 +73,40 @@ export function DraftOrdersPage() {
   const pendingAddItem = useRef<{ fingerprint: string; key: string } | null>(null)
   const pendingRemoveItem = useRef<{ fingerprint: string; key: string } | null>(null)
   const removeItemInFlight = useRef(false)
+
+  useEffect(() => {
+    if (!removeItemDraft) return
+    removeCancelRef.current?.focus()
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !removeItemInFlight.current) {
+        setRemoveItemDraft(null)
+        requestAnimationFrame(() => removeTriggerRef.current?.focus())
+      } else if (event.key === 'Tab') {
+        const dialog = document.querySelector<HTMLElement>('[role="alertdialog"]')
+        const focusable = dialog?.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        )
+        if (!focusable?.length) return
+        const first = focusable[0]
+        const last = focusable[focusable.length - 1]
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault()
+          last.focus()
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault()
+          first.focus()
+        }
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [removeItemDraft])
+
+  function closeRemoveDialog() {
+    if (removeItemInFlight.current) return
+    setRemoveItemDraft(null)
+    requestAnimationFrame(() => removeTriggerRef.current?.focus())
+  }
 
   const request = useCallback(
     <T,>(path: string, init: RequestInit = {}) => authenticatedRequest<T>(path, init),
@@ -346,6 +384,7 @@ export function DraftOrdersPage() {
       )
       setMessage(`Artículo quitado del borrador ${removeItemDraft.orderId}.`)
       setRemoveItemDraft(null)
+      requestAnimationFrame(() => orderListHeadingRef.current?.focus())
     } catch (reason) {
       setError(
         reason instanceof Error ? reason.message : 'No se pudo quitar el artículo del borrador.',
@@ -364,7 +403,7 @@ export function DraftOrdersPage() {
   }
 
   return (
-    <div className="page">
+    <div className="page page--nexus">
       <header className="page-header">
         <p className="eyebrow">Pedidos</p>
         <h1>Borradores de pedidos</h1>
@@ -402,7 +441,8 @@ export function DraftOrdersPage() {
           <div className="identity-actions">
             <button
               type="button"
-              onClick={() => setRemoveItemDraft(null)}
+              ref={removeCancelRef}
+              onClick={closeRemoveDialog}
               disabled={Boolean(removingItemId)}
             >
               Cancelar
@@ -622,7 +662,9 @@ export function DraftOrdersPage() {
         </form>
       </section>
       <section className="panel" aria-labelledby="draft-list-heading">
-        <h2 id="draft-list-heading">Pedidos de la empresa seleccionada</h2>
+        <h2 id="draft-list-heading" ref={orderListHeadingRef} tabIndex={-1}>
+          Pedidos de la empresa seleccionada
+        </h2>
         <div className="identity-form">
           <label>
             Desde
@@ -736,7 +778,8 @@ export function DraftOrdersPage() {
                                     type="button"
                                     aria-label={`Quitar artículo ${item.variant_id} del borrador`}
                                     disabled={Boolean(removingItemId)}
-                                    onClick={() => {
+                                    onClick={(event) => {
+                                      removeTriggerRef.current = event.currentTarget
                                       setError('')
                                       setMessage('')
                                       setRemoveItemDraft({

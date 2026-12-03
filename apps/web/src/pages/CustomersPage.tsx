@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { useAuth } from '../auth/auth-context'
+import './nexus-pages.css'
 
 type Customer = { id: string; name: string }
 type CustomerPage = { items: Customer[]; total: number; limit: number; offset: number }
@@ -104,7 +105,7 @@ export function CustomersPage() {
   const last = Math.min(offset + customers.length, total)
 
   return (
-    <div className="page">
+    <div className="page page--nexus">
       <header className="page-header">
         <p className="eyebrow">Directorio global</p>
         <h1>Clientes</h1>

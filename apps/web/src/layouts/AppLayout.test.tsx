@@ -40,20 +40,22 @@ describe('AppLayout', () => {
 
     const navigation = screen.getByRole('navigation', { name: /navegación principal/i })
     expect(navigation).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /inventario/i })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /ventas/i })).toBeInTheDocument()
+    expect(navigation.querySelector('a[href="/app/inventario"]')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Punto de venta' })).toHaveAttribute('href', '/pos')
+    expect(screen.queryByRole('link', { name: /ventas/i })).not.toBeInTheDocument()
   })
 
   it('marca como página actual el módulo de la ruta activa', async () => {
     await signIn()
-    await userEvent.setup().click(screen.getByRole('link', { name: /inventario/i }))
+    const inventoryLink = screen.getAllByRole('link', { name: 'Inventario' })[0]
+    await userEvent.setup().click(inventoryLink)
     await screen.findByRole('heading', { level: 1, name: /inventario/i })
 
     expect(screen.getByRole('link', { name: /inventario/i })).toHaveAttribute(
       'aria-current',
       'page',
     )
-    expect(screen.getByRole('link', { name: /panel/i })).not.toHaveAttribute('aria-current')
+    expect(screen.getByRole('link', { name: 'Inicio' })).not.toHaveAttribute('aria-current')
   })
 
   it('muestra la sesión validada y permite cerrarla', async () => {

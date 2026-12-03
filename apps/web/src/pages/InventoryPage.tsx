@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { useAuth } from '../auth/auth-context'
+import './nexus-pages.css'
 
 type Product = { id: string; name: string }
 type Variant = { id: string; sku: string; name: string }
@@ -389,7 +390,7 @@ export function InventoryPage() {
   }
 
   return (
-    <div className="page">
+    <div className="page page--nexus">
       <header className="page-header">
         <p className="eyebrow">Operación</p>
         <h1>Inventario</h1>
