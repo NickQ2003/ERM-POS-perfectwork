@@ -109,6 +109,10 @@ export const routes: RouteObject[] = [
               ),
             ),
           })),
+          {
+            path: 'catalogo/:productId',
+            element: routeElement(<CatalogPage />),
+          },
         ],
       },
     ],

@@ -28,6 +28,104 @@ from app.modules.catalog.router import (
 @pytest.mark.skipif(
     not os.getenv("TEST_DATABASE_URL"), reason="TEST_DATABASE_URL is not configured"
 )
+async def test_product_detail_is_owner_only_and_matches_listing_soft_delete_semantics() -> None:
+    from alembic import command
+    from httpx import ASGITransport, AsyncClient
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+    from tests.test_migrations import _alembic_config
+
+    from app.core.config import Environment, Settings
+    from app.db.models import Role, User, UserRole
+    from app.main import create_app
+    from app.modules.catalog.models import CatalogProduct
+    from app.modules.identity.security import hash_password
+
+    database_url = os.environ["TEST_DATABASE_URL"]
+    command.upgrade(_alembic_config(database_url), "head")
+    engine = create_async_engine(database_url)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    app = create_app(
+        Settings(
+            environment=Environment.test,
+            database_url=database_url,
+            login_rate_limit_secret="integration-test-rate-limit-secret-32-bytes",
+        )
+    )
+    app.state.engine = engine
+    app.state.session_factory = factory
+    suffix = str(uuid4())
+    try:
+        async with factory() as session:
+            role = await session.scalar(select(Role).where(Role.name == "owner"))
+            if role is None:
+                role = Role(name="owner", is_system=True)
+                session.add(role)
+                await session.flush()
+            elif not role.is_system:
+                pytest.skip("The database has an unprotected owner role")
+            owner = User(
+                email=f"catalog-detail-owner-{suffix}@example.test",
+                password_hash=hash_password("integration-test-password"),
+            )
+            ordinary = User(
+                email=f"catalog-detail-user-{suffix}@example.test",
+                password_hash=hash_password("integration-test-password"),
+            )
+            inactive = CatalogProduct(
+                name="Inactive detail",
+                description="Still visible",
+                product_type="sellable",
+                is_active=False,
+            )
+            deleted = CatalogProduct(
+                name="Deleted detail", product_type="physical", deleted_at=datetime.now(UTC)
+            )
+            session.add_all([owner, ordinary, inactive, deleted])
+            await session.flush()
+            session.add(UserRole(user_id=owner.id, role_id=role.id, scope_type="global"))
+            await session.commit()
+            product_id, deleted_id = str(inactive.id), str(deleted.id)
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            url = f"/api/v1/catalog/products/{product_id}"
+            assert (await client.get(url)).status_code == 401
+            user_login = await client.post(
+                "/api/v1/auth/login",
+                json={"email": ordinary.email, "password": "integration-test-password"},
+            )
+            user_auth = {"Authorization": f"Bearer {user_login.json()['access_token']}"}
+            assert (await client.get(url, headers=user_auth)).status_code == 403
+            owner_login = await client.post(
+                "/api/v1/auth/login",
+                json={"email": owner.email, "password": "integration-test-password"},
+            )
+            owner_auth = {"Authorization": f"Bearer {owner_login.json()['access_token']}"}
+            detail = await client.get(url, headers=owner_auth)
+            deleted_response = await client.get(
+                f"/api/v1/catalog/products/{deleted_id}", headers=owner_auth
+            )
+            missing_response = await client.get(
+                f"/api/v1/catalog/products/{uuid4()}", headers=owner_auth
+            )
+
+        assert detail.status_code == 200
+        assert detail.json() == {
+            "id": product_id,
+            "name": "Inactive detail",
+            "description": "Still visible",
+            "product_type": "sellable",
+            "is_active": False,
+        }
+        assert deleted_response.status_code == 404
+        assert missing_response.status_code == 404
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(
+    not os.getenv("TEST_DATABASE_URL"), reason="TEST_DATABASE_URL is not configured"
+)
 async def test_catalog_denies_non_system_owner_role_over_http() -> None:
     from alembic import command
     from httpx import ASGITransport, AsyncClient

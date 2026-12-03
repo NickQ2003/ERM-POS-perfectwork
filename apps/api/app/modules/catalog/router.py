@@ -544,6 +544,29 @@ async def list_products(
     }
 
 
+@router.get("/products/{product_id}")
+async def get_product(
+    product_id: UUID,
+    _: User = Depends(require_global_owner),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, object]:
+    product = await session.scalar(
+        select(CatalogProduct).where(
+            CatalogProduct.id == product_id,
+            CatalogProduct.deleted_at.is_(None),
+        )
+    )
+    if product is None:
+        raise HTTPException(404, "Product not found")
+    return {
+        "id": str(product.id),
+        "name": product.name,
+        "description": product.description,
+        "product_type": product.product_type,
+        "is_active": product.is_active,
+    }
+
+
 @router.patch("/products/{product_id}")
 async def patch_product(
     product_id: UUID,

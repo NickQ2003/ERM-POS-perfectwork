@@ -1,52 +1,278 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import { AuthContext } from '../auth/auth-context'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { CatalogPage } from './CatalogPage'
 
-function renderPage() {
+function renderPage(path = '/app/catalogo') {
   return render(
-    <AuthContext.Provider
-      value={{
-        user: { id: 'user-1', email: 'owner@example.com' },
-        token: 'memory-token',
-        loading: false,
-        error: null,
-        login: vi.fn(),
-        logout: vi.fn(),
-        request: async <T,>(path: string, init: RequestInit = {}) => {
-          const response = await fetch(`/api/v1${path}`, {
-            ...init,
-            headers: {
-              Authorization: 'Bearer memory-token',
-              ...(init.body ? { 'Content-Type': 'application/json' } : {}),
-              ...init.headers,
-            },
-          })
-          if (!response.ok)
-            throw new Error(
-              response.status === 401
-                ? 'La sesión venció o no es válida. Inicia sesión nuevamente.'
-                : response.status === 403
-                  ? 'Acceso denegado: requiere rol de propietario global.'
-                  : response.status === 422
-                    ? 'Revisa los campos e inténtalo nuevamente.'
-                    : `No se pudo completar la operación (${response.status}).`,
-            )
-          if (response.status === 204) return null as T
-          if (response.headers.get('Content-Type') === 'image/png')
-            return (await response.blob()) as T
-          return (await response.json()) as T
-        },
-      }}
-    >
-      <CatalogPage />
-    </AuthContext.Provider>,
+    <MemoryRouter initialEntries={[path]}>
+      <AuthContext.Provider
+        value={{
+          user: { id: 'user-1', email: 'owner@example.com' },
+          token: 'memory-token',
+          loading: false,
+          error: null,
+          login: vi.fn(),
+          logout: vi.fn(),
+          request: async <T,>(path: string, init: RequestInit = {}) => {
+            const response = await fetch(`/api/v1${path}`, {
+              ...init,
+              headers: {
+                Authorization: 'Bearer memory-token',
+                ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+                ...init.headers,
+              },
+            })
+            if (!response.ok)
+              throw new Error(
+                response.status === 401
+                  ? 'La sesión venció o no es válida. Inicia sesión nuevamente.'
+                  : response.status === 403
+                    ? 'Acceso denegado: requiere rol de propietario global.'
+                    : response.status === 422
+                      ? 'Revisa los campos e inténtalo nuevamente.'
+                      : `No se pudo completar la operación (${response.status}).`,
+              )
+            if (response.status === 204) return null as T
+            if (response.headers.get('Content-Type') === 'image/png')
+              return (await response.blob()) as T
+            return (await response.json()) as T
+          },
+        }}
+      >
+        <Routes>
+          <Route path="/app/catalogo" element={<CatalogPage />} />
+          <Route path="/app/catalogo/:productId" element={<CatalogPage />} />
+        </Routes>
+      </AuthContext.Provider>
+    </MemoryRouter>,
   )
 }
 
 describe('CatalogPage', () => {
+  it('recupera la ficha por ID y permite abrirla directamente con una sección', async () => {
+    const product = {
+      id: 'p-42',
+      name: 'Producto directo',
+      description: 'Lectura individual',
+      product_type: 'sellable',
+      is_active: true,
+    }
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.endsWith('/catalog/products/p-42')) return Response.json(product)
+      if (url.includes('/catalog/products?'))
+        return Response.json({ data: [product], page: 1, page_size: 20, total: 1 })
+      return Response.json({ data: [], page: 1, page_size: 100, total: 0 })
+    })
+
+    renderPage('/app/catalogo/p-42?seccion=variantes')
+
+    expect(await screen.findByRole('heading', { name: 'Producto directo' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Variantes' })).toHaveAttribute('aria-current', 'page')
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/catalog/products/p-42'),
+      expect.anything(),
+    )
+    vi.restoreAllMocks()
+  })
+
+  it('opera Variantes dentro de la ficha vinculándolas al producto de la ruta', async () => {
+    const user = userEvent.setup()
+    const product = {
+      id: 'p-variant',
+      name: 'Producto variantes',
+      description: 'Descripción editable',
+      product_type: 'sellable',
+      is_active: true,
+    }
+    let createdBody: unknown
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/catalog/products/p-variant')) return Response.json(product)
+      if (url.includes('/catalog/products?'))
+        return Response.json({ data: [product], page: 1, page_size: 20, total: 1 })
+      if (url.includes('/catalog/products/p-variant/variants') && init?.method === 'POST') {
+        createdBody = JSON.parse(String(init.body))
+        return Response.json(
+          { id: 'variant-1', product_id: 'p-variant', sku: 'SKU-1', name: 'Talla M' },
+          { status: 201 },
+        )
+      }
+      if (url.includes('/catalog/products/p-variant/variants'))
+        return Response.json({
+          data: [{ id: 'variant-1', product_id: 'p-variant', sku: 'SKU-1', name: 'Talla M' }],
+          page: 1,
+          page_size: 100,
+          total: 1,
+        })
+      return Response.json([])
+    })
+
+    renderPage('/app/catalogo/p-variant?seccion=variantes')
+    await screen.findByRole('heading', { name: 'Producto variantes' })
+    await user.type(screen.getByLabelText('SKU'), 'SKU-1')
+    await user.type(screen.getAllByLabelText('Nombre').at(-1)!, 'Talla M')
+    await user.click(screen.getByRole('button', { name: 'Crear variante' }))
+
+    await waitFor(() => expect(createdBody).toEqual({ sku: 'SKU-1', name: 'Talla M' }))
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/variants'))).toBe(true)
+  })
+
+  it('edita Datos desde la ficha y guarda el producto de la URL', async () => {
+    const user = userEvent.setup()
+    const product = {
+      id: 'p-data',
+      name: 'Nombre anterior',
+      description: null,
+      product_type: 'physical',
+      is_active: true,
+    }
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/catalog/products/p-data') && init?.method === 'PATCH')
+        return Response.json({ ...product, name: 'Nombre nuevo' })
+      if (url.endsWith('/catalog/products/p-data')) return Response.json(product)
+      if (url.includes('/catalog/products?'))
+        return Response.json({ data: [product], page: 1, page_size: 20, total: 1 })
+      return Response.json({ data: [], page: 1, page_size: 20, total: 0 })
+    })
+
+    renderPage('/app/catalogo/p-data?seccion=datos')
+    const name = await screen.findByLabelText('Nombre')
+    await user.clear(name)
+    await user.type(name, 'Nombre nuevo')
+    await user.click(screen.getByRole('button', { name: 'Guardar producto' }))
+
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(true),
+    )
+    expect(fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH')?.[0]).toContain(
+      '/catalog/products/p-data',
+    )
+    expect(await screen.findByRole('heading', { name: 'Nombre nuevo' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Productos' })).not.toBeInTheDocument()
+  })
+
+  it('registra precios y publicación de una variante dentro de Precios y publicación', async () => {
+    const user = userEvent.setup()
+    const product = {
+      id: 'p-prices',
+      name: 'Producto precios',
+      description: null,
+      product_type: 'sellable',
+      is_active: true,
+    }
+    const calls: { url: string; method: string }[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      const method = init?.method || 'GET'
+      calls.push({ url, method })
+      if (url.endsWith('/catalog/products/p-prices')) return Response.json(product)
+      if (url.includes('/catalog/products?'))
+        return Response.json({ data: [product], page: 1, page_size: 20, total: 1 })
+      if (url.includes('/catalog/products/p-prices/variants'))
+        return Response.json({
+          data: [{ id: 'v-prices', product_id: 'p-prices', sku: 'SKU-P', name: 'Base' }],
+          page: 1,
+          page_size: 100,
+          total: 1,
+        })
+      if (url.includes('/companies')) return Response.json([{ id: 'co-1', name: 'Tienda Centro' }])
+      if (url.includes('/catalog/variants/v-prices/prices') && method === 'POST')
+        return Response.json({ id: 'price-1' }, { status: 201 })
+      if (method === 'PUT' && url.includes('/publication'))
+        return Response.json({ is_published: true })
+      if (url.includes('/catalog/variants/v-prices/prices')) return Response.json([])
+      return Response.json([])
+    })
+
+    renderPage('/app/catalogo/p-prices?seccion=precios')
+    await screen.findByRole('option', { name: 'SKU-P — Base' })
+    await user.selectOptions(await screen.findByLabelText('Variante'), 'v-prices')
+    const wholesaleForm = screen.getByRole('form', { name: 'Precio mayorista · Supercupos' })
+    await user.selectOptions(within(wholesaleForm).getByLabelText('Empresa asociada'), 'co-1')
+    await user.type(within(wholesaleForm).getByLabelText('Precio'), '1250')
+    await user.click(within(wholesaleForm).getByRole('button', { name: 'Registrar precio' }))
+    await waitFor(() =>
+      expect(calls.some((call) => call.method === 'POST' && call.url.includes('/prices'))).toBe(
+        true,
+      ),
+    )
+    await user.selectOptions(screen.getByLabelText('Empresa', { selector: 'select' }), 'co-1')
+    await user.click(screen.getByRole('button', { name: 'Guardar publicación' }))
+    await waitFor(() =>
+      expect(calls.some((call) => call.method === 'PUT' && call.url.includes('/publication'))).toBe(
+        true,
+      ),
+    )
+    expect(
+      calls.filter((call) => call.method === 'POST' && call.url.includes('/prices')),
+    ).toHaveLength(1)
+    vi.restoreAllMocks()
+  })
+
+  it('carga y sube imágenes desde la sección Imágenes de la ficha directa', async () => {
+    const user = userEvent.setup()
+    const product = {
+      id: 'p-images',
+      name: 'Producto imágenes',
+      description: null,
+      product_type: 'physical',
+      is_active: true,
+    }
+    vi.stubGlobal(
+      'URL',
+      Object.assign(class TestURL extends URL {}, {
+        createObjectURL: vi.fn(() => 'blob:direct-product-image'),
+        revokeObjectURL: vi.fn(),
+      }),
+    )
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/catalog/products/p-images')) return Response.json(product)
+      if (url.includes('/catalog/products?'))
+        return Response.json({ data: [product], page: 1, page_size: 20, total: 1 })
+      if (url.endsWith('/catalog/products/p-images/media') && init?.method === 'POST')
+        return Response.json({ id: 'media-direct', content_type: 'image/png' }, { status: 201 })
+      if (url.includes('/catalog/products/p-images/media/media-direct/content'))
+        return new Response('png', { headers: { 'Content-Type': 'image/png' } })
+      if (url.includes('/catalog/products/p-images/media'))
+        return Response.json([{ id: 'media-direct', content_type: 'image/png' }])
+      return Response.json({ data: [], page: 1, page_size: 100, total: 0 })
+    })
+
+    renderPage('/app/catalogo/p-images?seccion=imagenes')
+    const file = new File(['png'], 'producto.png', { type: 'image/png' })
+    await user.upload(await screen.findByLabelText('Añadir imagen'), file)
+
+    await screen.findByRole('img', { name: 'Imagen del producto Producto imágenes' })
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) =>
+          String(url).endsWith('/catalog/products/p-images/media') && init?.method === 'POST',
+      ),
+    ).toBe(true)
+    vi.restoreAllMocks()
+  })
+
+  it('presenta error si la lectura directa por ID devuelve 404', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input).endsWith('/catalog/products/missing'))
+        return new Response('{}', { status: 404 })
+      return Response.json({ data: [], page: 1, page_size: 20, total: 0 })
+    })
+
+    renderPage('/app/catalogo/missing')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('404')
+    expect(screen.queryByRole('heading', { name: 'Ficha de producto' })).not.toBeInTheDocument()
+    vi.restoreAllMocks()
+  })
+
   it('gestiona imágenes del producto con binario crudo y descarga previa autenticada', async () => {
     const user = userEvent.setup()
     vi.stubGlobal(
