@@ -21,6 +21,9 @@ from app.db.models import (
     OperationAuditEvent,
     Party,
     Permission,
+    PosAssignment,
+    PosSession,
+    PosSite,
     Role,
     RolePermission,
     User,
@@ -29,6 +32,7 @@ from app.db.models import (
 from app.main import create_app
 from app.modules.cash.idempotency import CashIdempotencyRecord
 from app.modules.cash.models import CashSession
+from app.modules.cash.pos_models import PosCashSession
 from app.modules.catalog.models import CatalogProduct, CatalogVariant, ChannelProduct
 from app.modules.identity.security import hash_password
 from app.modules.orders.models import Order, OrderItem
@@ -85,6 +89,7 @@ async def cash_api():
             environment=Environment.test,
             database_url=database_url,
             login_rate_limit_secret="integration-test-rate-limit-secret-32-bytes",
+            pos_cash_enabled=True,
         )
     )
     app.state.engine = engine
@@ -141,6 +146,17 @@ async def cash_api():
                 await db.execute(
                     CashSession.__table__.delete().where(CashSession.company_id == company_id)
                 )
+                site_ids = select(PosSite.id).where(PosSite.company_id == company_id)
+                await db.execute(
+                    PosCashSession.__table__.delete().where(PosCashSession.site_id.in_(site_ids))
+                )
+                await db.execute(
+                    PosAssignment.__table__.delete().where(PosAssignment.site_id.in_(site_ids))
+                )
+                await db.execute(
+                    PosSession.__table__.delete().where(PosSession.site_id.in_(site_ids))
+                )
+                await db.execute(PosSite.__table__.delete().where(PosSite.company_id == company_id))
                 await db.execute(UserRole.__table__.delete().where(UserRole.user_id == user_id))
                 await db.execute(
                     AuthSession.__table__.delete().where(AuthSession.user_id == user_id)
@@ -735,3 +751,110 @@ async def test_operation_audit_is_global_owner_only_filtered_and_stably_paginate
         # The migration deliberately makes audit rows append-only; the integration
         # runner uses a disposable PostgreSQL database, so test events need no cleanup.
         pass
+
+
+async def test_pos_cash_is_site_scoped_and_does_not_touch_company_cash(cash_api) -> None:
+    admin, factory, company_id, user_id, _ = cash_api
+    site = await admin.post(
+        "/api/v1/pos/sites", json={"company_id": str(company_id), "name": f"POS {uuid4()}"}
+    )
+    site_id = site.json()["id"]
+    assignment = await admin.post(
+        f"/api/v1/pos/sites/{site_id}/assignments",
+        json={"user_id": str(user_id), "profile": "cajero"},
+    )
+    async with factory() as db:
+        email = (await db.get(User, user_id)).email
+    login = await admin.post(
+        "/api/v1/pos/auth/login",
+        json={
+            "site_id": site_id,
+            "email": email,
+            "password": "integration-test-password",
+        },
+    )
+    assert assignment.status_code == 201 and login.status_code == 200
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    path = "/api/v1/pos/cash/sessions"
+    opened = await admin.post(
+        path,
+        json={"opening_amount": "12.50"},
+        headers={**headers, "Idempotency-Key": "pos-open-replay"},
+    )
+    assert opened.status_code == 201
+    assert opened.json()["opening_amount"] == "12.50"
+    opened_replay = await admin.post(
+        path,
+        json={"opening_amount": "12.50"},
+        headers={**headers, "Idempotency-Key": "pos-open-replay"},
+    )
+    assert opened_replay.content == opened.content
+    assert opened.json()["site_id"] == site_id
+    other_site = await admin.post(
+        "/api/v1/pos/sites", json={"company_id": str(company_id), "name": f"Other POS {uuid4()}"}
+    )
+    other_site_id = other_site.json()["id"]
+    await admin.post(
+        f"/api/v1/pos/sites/{other_site_id}/assignments",
+        json={"user_id": str(user_id), "profile": "supervisor"},
+    )
+    other_login = await admin.post(
+        "/api/v1/pos/auth/login",
+        json={
+            "site_id": other_site_id,
+            "email": email,
+            "password": "integration-test-password",
+        },
+    )
+    other_headers = {"Authorization": f"Bearer {other_login.json()['access_token']}"}
+    other_opened = await admin.post(
+        path,
+        json={"opening_amount": "12.50"},
+        headers={**other_headers, "Idempotency-Key": "pos-open-replay"},
+    )
+    assert other_opened.status_code == 201 and other_opened.json()["id"] != opened.json()["id"]
+    listed = await admin.get(path, params={"limit": 50, "offset": 0}, headers=headers)
+    assert listed.json()["items"][0]["id"] == opened.json()["id"]
+    assert (
+        await admin.post(path, json={"opening_amount": "1"}, headers=headers)
+    ).status_code == 409
+    close_path = f"{path}/{opened.json()['id']}/close"
+    assert (
+        await admin.post(
+            close_path,
+            json={"closing_amount": "11.00"},
+            headers={**other_headers, "Idempotency-Key": "cross-site-close"},
+        )
+    ).status_code == 404
+    closed = await admin.post(
+        close_path,
+        json={"closing_amount": "11.00"},
+        headers={**headers, "Idempotency-Key": "pos-close-replay"},
+    )
+    replay = await admin.post(
+        close_path,
+        json={"closing_amount": "11.00"},
+        headers={**headers, "Idempotency-Key": "pos-close-replay"},
+    )
+    assert closed.status_code == replay.status_code == 200 and closed.content == replay.content
+    assert closed.json()["status"] == "closed"
+    assert closed.json()["closing_amount"] == "11.00"
+    cross_site_replay = await admin.post(
+        close_path,
+        json={"closing_amount": "11.00"},
+        headers={**other_headers, "Idempotency-Key": "pos-close-replay"},
+    )
+    assert cross_site_replay.status_code == 404
+    async with factory() as db:
+        pos_record = await db.get(PosCashSession, opened.json()["id"])
+        assert pos_record is not None and pos_record.site_id.int != 0
+        assert (
+            await db.scalar(
+                select(func.count())
+                .select_from(CashSession)
+                .where(CashSession.company_id == company_id)
+            )
+            == 0
+        )
+    admin._transport.app.state.settings.pos_cash_enabled = False
+    assert (await admin.get(path, headers=headers)).status_code == 503

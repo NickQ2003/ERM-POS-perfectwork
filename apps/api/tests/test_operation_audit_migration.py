@@ -84,7 +84,9 @@ async def test_downgrade_with_duplicate_audit_events_rolls_back_without_data_los
                 )
             )
         assert len(rows.fetchall()) == 2
-        assert version == "0023_pos_sites_and_sessions"
+        from alembic.script import ScriptDirectory
+
+        assert version == ScriptDirectory.from_config(config).get_current_head()
         assert constraint == 0
     finally:
         await engine.dispose()

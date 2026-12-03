@@ -22,6 +22,9 @@ class Order(UUIDPrimaryKeyMixin, Base):
     company_id: Mapped[UUID] = mapped_column(
         ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False
     )
+    site_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("pos_sites.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
     customer_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("customers.id", ondelete="RESTRICT"), nullable=True
     )

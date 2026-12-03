@@ -12,6 +12,7 @@ from fastapi import APIRouter, Request
 from app.core.config import Settings
 from app.modules.audit_router import router as audit_router
 from app.modules.bom.router import router as bom_router
+from app.modules.cash.pos_router import router as pos_cash_router
 from app.modules.cash.router import router as cash_router
 from app.modules.catalog.router import router as catalog_router
 from app.modules.customers.router import router as customers_router
@@ -19,12 +20,17 @@ from app.modules.entities.router import router as entities_router
 from app.modules.identity.router import router as identity_router
 from app.modules.inventory.router import router as inventory_router
 from app.modules.orders.router import router as orders_router
+from app.modules.pos.inventory_router import router as pos_inventory_router
+from app.modules.pos.orders_router import router as pos_orders_router
 from app.modules.pos.router import router as pos_router
 from app.modules.workflows.router import router as workflows_router
 
 api_router = APIRouter()
 api_router.include_router(identity_router)
 api_router.include_router(pos_router)
+api_router.include_router(pos_cash_router)
+api_router.include_router(pos_inventory_router)
+api_router.include_router(pos_orders_router)
 api_router.include_router(entities_router)
 api_router.include_router(catalog_router)
 api_router.include_router(bom_router)

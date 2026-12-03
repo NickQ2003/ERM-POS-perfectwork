@@ -67,6 +67,9 @@ class Settings(BaseSettings):
     readiness_timeout_seconds: float = 2.0
     inventory_reservations_enabled: bool = True
     test_stock_confirmation_enabled: bool = False
+    pos_cash_enabled: bool = False
+    pos_inventory_enabled: bool = False
+    pos_orders_enabled: bool = False
 
     # --- Login abuse protection ----------------------------------------------
     login_rate_limit_window_seconds: int = Field(default=900, ge=1, le=86400)
