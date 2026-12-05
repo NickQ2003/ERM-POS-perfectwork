@@ -8,7 +8,7 @@ const groups = [
   { label: 'General', paths: [''] },
   { label: 'Comercial', paths: ['catalogo', 'clientes', 'pedidos-borrador'] },
   { label: 'Operaciones', paths: ['inventario', 'caja', 'bom', 'workflows'] },
-  { label: 'Administración', paths: ['configuracion'] },
+  { label: 'Administración', paths: ['configuracion', 'usuarios-roles', 'sedes-pos'] },
   { label: 'Acceso separado', paths: ['pos'] },
 ]
 
@@ -23,6 +23,9 @@ const icons: Record<string, string> = {
   bom: 'M5 3v17m0-12h14M5 14h10M5 20h14',
   workflows: 'M3 3h7v6H3zm11 12h7v6h-7zM6 9v9h8',
   configuracion: 'M3 6h18M3 12h18M3 18h18M8 3v6m8 0v6m-6 0v6',
+  'usuarios-roles':
+    'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m7-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8m9 2a4 4 0 0 1 3 4v2m-3-16a4 4 0 0 1 0 8',
+  'sedes-pos': 'M3 10l3-6h12l3 6M4 10h16v10H4zm6 10v-6h4v6',
   pos: 'M3 10l3-6h12l3 6M4 10h16v10H4zm6 10v-6h4v6',
 }
 

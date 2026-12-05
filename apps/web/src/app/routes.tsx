@@ -49,6 +49,12 @@ const CustomersPage = lazy(() =>
 const InventoryPage = lazy(() =>
   import('../pages/InventoryPage').then((module) => ({ default: module.InventoryPage })),
 )
+const IdentityAdminPage = lazy(() =>
+  import('../pages/IdentityAdminPage').then((module) => ({ default: module.IdentityAdminPage })),
+)
+const PosAdminPage = lazy(() =>
+  import('../pages/PosAdminPage').then((module) => ({ default: module.PosAdminPage })),
+)
 
 function RouteFallback() {
   return (
@@ -104,6 +110,10 @@ export const routes: RouteObject[] = [
                 <CustomersPage />
               ) : module.path === 'inventario' ? (
                 <InventoryPage />
+              ) : module.path === 'usuarios-roles' ? (
+                <IdentityAdminPage />
+              ) : module.path === 'sedes-pos' ? (
+                <PosAdminPage />
               ) : (
                 <ModulePage module={module} />
               ),

@@ -8,7 +8,7 @@ from uuid import UUID
 import anyio
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -35,11 +35,15 @@ class LoginRequest(BaseModel):
 
 
 class SiteCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     company_id: UUID
     name: str = Field(min_length=1, max_length=200)
 
 
 class AssignmentCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     user_id: UUID
     profile: str = Field(min_length=1, max_length=100)
 
@@ -52,6 +56,54 @@ async def list_sites(session: AsyncSession = Depends(get_session)) -> list[dict[
         )
     ).all()
     return [{"id": str(site.id), "name": site.name} for site in sites]
+
+
+@router.get("/admin/sites")
+async def list_admin_sites(
+    actor: User = Depends(current_user), session: AsyncSession = Depends(get_session)
+) -> list[dict[str, object]]:
+    """Owner administration list; unlike public discovery this includes inactive sites."""
+    await _require_global_owner(actor, session)
+    rows = await session.execute(
+        select(PosSite, Company)
+        .join(Company, Company.id == PosSite.company_id)
+        .order_by(Company.name, PosSite.name, PosSite.id)
+    )
+    return [
+        {
+            "id": str(site.id),
+            "name": site.name,
+            "is_active": site.is_active,
+            "company": {"id": str(company.id), "name": company.name},
+        }
+        for site, company in rows
+    ]
+
+
+@router.get("/sites/{site_id}/assignments")
+async def list_site_assignments(
+    site_id: UUID, actor: User = Depends(current_user), session: AsyncSession = Depends(get_session)
+) -> list[dict[str, object]]:
+    await _require_global_owner(actor, session)
+    if await session.get(PosSite, site_id) is None:
+        raise HTTPException(404, "POS site not found")
+    rows = await session.execute(
+        select(PosAssignment, User)
+        .join(User, User.id == PosAssignment.user_id)
+        .where(PosAssignment.site_id == site_id)
+        .order_by(User.email, PosAssignment.id)
+    )
+    return [
+        {
+            "id": str(assignment.id),
+            "user_id": str(user.id),
+            "email": user.email,
+            "site_id": str(assignment.site_id),
+            "profile": assignment.profile,
+            "is_active": assignment.is_active,
+        }
+        for assignment, user in rows
+    ]
 
 
 @router.post("/auth/login")
@@ -79,6 +131,7 @@ async def login(
             PosAssignment.is_active.is_(True),
             PosSite.is_active.is_(True),
         )
+        .with_for_update(of=PosAssignment)
     )
     assigned = row.one_or_none()
     if assigned is None:
@@ -189,9 +242,38 @@ async def assign_user(
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, str]:
     await _require_global_owner(actor, session)
-    site, user = await session.get(PosSite, site_id), await session.get(User, payload.user_id)
+    site = await session.scalar(select(PosSite).where(PosSite.id == site_id).with_for_update())
+    user = await session.get(User, payload.user_id)
     if site is None or user is None:
         raise HTTPException(404, "Site or user not found")
+    if not site.is_active or not user.is_active:
+        raise HTTPException(409, "Site and user must be active")
+    assignment = await session.scalar(
+        select(PosAssignment)
+        .where(PosAssignment.user_id == user.id, PosAssignment.site_id == site.id)
+        .with_for_update()
+    )
+    if assignment is not None:
+        if assignment.is_active:
+            raise HTTPException(409, "User is already assigned to this POS site")
+        assignment.profile = payload.profile.strip()
+        assignment.is_active = True
+        await session.execute(
+            update(PosSession)
+            .where(
+                PosSession.user_id == user.id,
+                PosSession.site_id == site.id,
+                PosSession.revoked_at.is_(None),
+            )
+            .values(revoked_at=datetime.now(UTC))
+        )
+        await session.flush()
+        return {
+            "id": str(assignment.id),
+            "user_id": str(user.id),
+            "site_id": str(site.id),
+            "profile": assignment.profile,
+        }
     assignment = PosAssignment(
         user_id=user.id, site_id=site.id, profile=payload.profile.strip(), is_active=True
     )

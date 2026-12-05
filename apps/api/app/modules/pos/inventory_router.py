@@ -27,6 +27,26 @@ class StockScopeInput(BaseModel):
     location_id: UUID
 
 
+@router.get("/sites/{site_id}/stock-scope")
+async def get_stock_scope(
+    site_id: UUID,
+    actor: User = Depends(current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, str | None]:
+    """Return an owner's configured stock scope, or null identifiers when absent."""
+    await _require_global_owner(actor, session)
+    if await session.get(PosSite, site_id) is None:
+        raise HTTPException(404, "POS site not found")
+    scope = await session.scalar(
+        select(PosSiteStockScope).where(PosSiteStockScope.site_id == site_id)
+    )
+    return {
+        "site_id": str(site_id),
+        "owner_party_id": str(scope.owner_party_id) if scope else None,
+        "location_id": str(scope.location_id) if scope else None,
+    }
+
+
 def _authorize(auth: tuple[PosSession, PosSite, PosAssignment]) -> tuple[PosSession, PosSite]:
     pos_session, site, assignment = auth
     if assignment.profile not in ALLOWED_PROFILES:

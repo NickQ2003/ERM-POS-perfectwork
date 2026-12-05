@@ -102,4 +102,18 @@ export const adminModules: AdminModule[] = [
     summary: 'Empresas, sedes, usuarios, roles y permisos delegables por el administrador global.',
     plannedIn: 'Sprint 2',
   },
+  {
+    path: 'usuarios-roles',
+    label: 'Usuarios y roles',
+    title: 'Usuarios y roles',
+    summary: 'Administración de cuentas, roles y permisos.',
+    plannedIn: 'Disponible',
+  },
+  {
+    path: 'sedes-pos',
+    label: 'Sedes POS',
+    title: 'Administración POS',
+    summary: 'Sedes, asignaciones de acceso y alcance de inventario POS.',
+    plannedIn: 'Disponible',
+  },
 ]
