@@ -121,3 +121,25 @@ autorización de operación real ni sustituyen los bloqueos de negocio.
 - **Restauración aislada:** `pg_dump` y `pg_restore` en una base separada
   conservaron la revisión `0026_pos_order_site`, las sedes y el borrador de
   prueba. Esto no acredita restauración en infraestructura de producción.
+
+## Cierre de vacíos del piloto (2026-12-05)
+
+- **Administración de sedes:** separar el listado administrativo del
+  descubrimiento público. El propietario global puede consultar sedes
+  deshabilitadas, ver asignaciones revocadas y configurar el stock explícito.
+  Asignar de nuevo a una persona reactiva una asignación revocada sin
+  reactivar sus sesiones anteriores. La consola expone Sedes POS y Usuarios y roles.
+- **Edición POS:** conservar los IDs de las líneas que siguen en el borrador.
+  Requerir el estado anterior de sus líneas, comprobarlo manteniendo el
+  bloqueo de la orden y devolver conflicto si quedó obsoleto. Repetir la misma
+  solicitud con la misma clave no duplica efectos. No editar pedidos ajenos ni
+  afectar reservas, saldos, caja o cobros.
+- **Pruebas:** 189 pruebas y controles de backend pasaron en PostgreSQL
+  aislado; tras ajustar la revocación al reactivar asignaciones, se repitieron
+  42 pruebas focalizadas. El frontend pasó 117 pruebas, formato, lint,
+  tipado y compilación.
+- **Demo del corte:** Chrome comprobó el alta de una sede, la lectura de
+  asignaciones y del alcance configurado, y la edición de un borrador POS.
+  Se repitieron los recorridos de catálogo, cambio de sede y apertura/cierre.
+  La API confirmó que reintentar una edición devuelve el mismo resultado,
+  que los datos obsoletos reciben `409` y que otra sede recibe `404`.

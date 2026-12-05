@@ -7,6 +7,12 @@ probarla en un entorno aislado, aplica las migraciones hasta `head`, crea una se
 operaciones requieren una sesión administrativa de propietario global. La creación
 de sede requiere `company_id` y `name`. El acceso POS no habilita operaciones comerciales.
 
+Para administrar estas operaciones sin scripts, entra en
+**Administración → Sedes POS**. Desde ahí puedes crear o deshabilitar sedes,
+asignar y revocar perfiles, y consultar o configurar el alcance de inventario.
+**Administración → Usuarios y roles** permite preparar las cuentas existentes
+que luego se asignan a una sede.
+
 | Flujo | Evidencia y límite |
 | --- | --- |
 | Selección de sede, inicio y cambio de perfil | Acceso POS real probado en Chrome antes del rediseño; cambiar de sede exige un nuevo login. |
@@ -45,7 +51,7 @@ pruebas mientras no se apruebe la operación real.
 | --- | --- |
 | `APP_POS_CASH_ENABLED=true` | Consultar, abrir y cerrar una caja declarativa por sede. Una caja abierta por sede; sin pagos ni conciliación. |
 | `APP_POS_INVENTORY_ENABLED=true` | Consultar variantes activas publicadas para POS y sus cantidades de inventario. |
-| `APP_POS_ORDERS_ENABLED=true` | Crear y consultar borradores de la sede, sin reservar ni descontar existencias, sin cobros y sin acceso al directorio global de clientes. |
+| `APP_POS_ORDERS_ENABLED=true` | Crear, consultar y editar borradores de la sede, sin reservar ni descontar existencias, sin cobros y sin acceso al directorio global de clientes. |
 
 Para inventario, el propietario global configura primero
 `PUT /api/v1/pos/inventory/sites/{site_id}/stock-scope` con `owner_party_id` y
@@ -53,6 +59,12 @@ Para inventario, el propietario global configura primero
 consultas leen el mismo saldo físico. La sede, la empresa y el canal de un
 borrador los fija el servidor a partir de la sesión. Las mutaciones del POS
 usan `Idempotency-Key`.
+
+La edición `PUT /api/v1/pos/orders/{order_id}/items` envía `items` y
+`expected_items`, ambos como listas de `{variant_id, quantity}` con cantidades
+decimales en texto. Se conserva al menos una variante activa y publicada para
+POS. Si otro operador cambió las líneas desde que se abrieron, la API
+responde `409`; se debe abrir de nuevo el borrador antes de aplicar cambios.
 
 El alcance y las decisiones del piloto se registran en
 [plan-avance.md](plan-avance.md). Las ventas, los cobros y la publicación
