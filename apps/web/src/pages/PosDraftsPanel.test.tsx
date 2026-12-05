@@ -52,6 +52,29 @@ function setup(overrides: Partial<PosDraftsAccess> = {}) {
 }
 
 describe('PosDraftsPanel', () => {
+  it('guarda un borrador con su estado anterior para detectar ediciones concurrentes', async () => {
+    const user = userEvent.setup()
+    const update = vi.fn(async () => draft)
+    const { access } = setup({ list: async () => [draft], update })
+
+    await screen.findByText('8', { selector: 'dd' })
+    await user.click(await screen.findByRole('button', { name: 'Editar borrador draft-1' }))
+    expect(screen.getByRole('button', { name: 'Quitar CAM-S' })).toBeDisabled()
+    const quantity = screen.getByLabelText('Cantidad CAM-S')
+    await user.clear(quantity)
+    await user.type(quantity, '2.5')
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+
+    expect(await screen.findByText('Borrador draft-1 actualizado.')).toBeVisible()
+    expect(update).toHaveBeenCalledWith(
+      draft.id,
+      [{ variant_id: 'v1', quantity: '2.5' }],
+      expect.any(String),
+      [{ variant_id: 'v1', quantity: '1.25' }],
+    )
+    expect(access.create).not.toHaveBeenCalled()
+  })
+
   it('lee catálogo/disponibilidad y crea un borrador con cantidades decimales y clave', async () => {
     const user = userEvent.setup()
     const { access } = setup()

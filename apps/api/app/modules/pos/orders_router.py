@@ -9,7 +9,7 @@ from typing import cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -42,6 +42,30 @@ class PosOrderCreate(BaseModel):
         return value
 
 
+class PosOrderItemsReplace(PosOrderCreate):
+    """Complete replacement of a draft's item set."""
+
+    expected_items: list[OrderItemInput] = Field(min_length=1, max_length=100)
+
+    @field_validator("expected_items", mode="before")
+    @classmethod
+    def require_decimal_string_expected_quantities(cls, value: object) -> object:
+        if not isinstance(value, list):
+            return value
+        for item in value:
+            if isinstance(item, dict) and not isinstance(item.get("quantity"), str):
+                raise ValueError("quantity must be a decimal string")
+        return value
+
+    @model_validator(mode="after")
+    def require_unique_variants(self) -> PosOrderItemsReplace:
+        if len({line.variant_id for line in self.items}) != len(self.items):
+            raise ValueError("Each variant may appear only once in items")
+        if len({line.variant_id for line in self.expected_items}) != len(self.expected_items):
+            raise ValueError("Each variant may appear only once in expected_items")
+        return self
+
+
 async def _authorized_site(
     auth: tuple[PosSession, PosSite, PosAssignment],
 ) -> tuple[PosSession, PosSite]:
@@ -54,6 +78,11 @@ async def _authorized_site(
 def _require_pos_orders_enabled(request: Request) -> None:
     if not getattr(request.app.state.settings, "pos_orders_enabled", False):
         raise HTTPException(503, "POS draft orders are disabled")
+
+
+def _ensure_unique_current_variants(items: list[OrderItem]) -> None:
+    if len({item.variant_id for item in items}) != len(items):
+        raise HTTPException(409, "Draft contains duplicate variants and cannot be edited safely")
 
 
 @router.post("", response_model=OrderView, status_code=201)
@@ -197,3 +226,129 @@ async def get_pos_draft(
     if order is None:
         raise HTTPException(404, "Draft order not found")
     return await _view(session, order)
+
+
+@router.put("/{order_id}/items", response_model=OrderView)
+async def replace_pos_draft_items(
+    order_id: UUID,
+    payload: PosOrderItemsReplace,
+    request: Request,
+    idempotency_key: str = Header(
+        ...,
+        alias="Idempotency-Key",
+        min_length=1,
+        max_length=255,
+        pattern=r"^[\x21-\x7e]+$",
+    ),
+    auth: tuple[PosSession, PosSite, PosAssignment] = Depends(current_pos),
+    session: AsyncSession = Depends(get_session),
+) -> OrderView:
+    pos_session, site = await _authorized_site(auth)
+    _require_pos_orders_enabled(request)
+    canonical = json.dumps(
+        {
+            "actor_id": str(pos_session.user_id),
+            "site_id": str(site.id),
+            "order_id": str(order_id),
+            "payload": payload.model_dump(mode="json"),
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    fingerprint = hashlib.sha256(canonical.encode()).hexdigest()
+    scope = f"pos:orders:replace-items:{site.id}:{order_id}"
+    await session.execute(
+        insert(IdempotencyKey)
+        .values(scope=scope, idempotency_key=idempotency_key, request_fingerprint=fingerprint)
+        .on_conflict_do_nothing(
+            index_elements=[IdempotencyKey.scope, IdempotencyKey.idempotency_key]
+        )
+    )
+    key = await session.scalar(
+        select(IdempotencyKey)
+        .where(IdempotencyKey.scope == scope, IdempotencyKey.idempotency_key == idempotency_key)
+        .with_for_update()
+    )
+    if key is None:
+        raise HTTPException(500, "Unable to reserve idempotency key")
+    if key.request_fingerprint != fingerprint:
+        raise HTTPException(409, "Idempotency-Key was already used for a different request")
+    if key.response_body is not None:
+        return OrderView.model_validate(key.response_body)
+
+    order = await session.scalar(
+        select(Order).where(Order.id == order_id, Order.site_id == site.id).with_for_update()
+    )
+    if order is None or order.channel != "pos" or order.status != "draft":
+        raise HTTPException(404, "Draft order not found")
+
+    variant_ids = [line.variant_id for line in payload.items]
+    published = (
+        await session.scalars(
+            select(CatalogVariant.id)
+            .join(CatalogProduct, CatalogProduct.id == CatalogVariant.product_id)
+            .join(ChannelProduct, ChannelProduct.variant_id == CatalogVariant.id)
+            .where(
+                CatalogVariant.id.in_(variant_ids),
+                CatalogVariant.is_active.is_(True),
+                CatalogVariant.deleted_at.is_(None),
+                CatalogProduct.is_active.is_(True),
+                CatalogProduct.deleted_at.is_(None),
+                ChannelProduct.company_id == site.company_id,
+                ChannelProduct.channel == "pos",
+                ChannelProduct.is_published.is_(True),
+            )
+        )
+    ).all()
+    if set(published) != set(variant_ids):
+        raise HTTPException(422, "Each variant must be active and published for this POS site")
+
+    existing = list(
+        (
+            await session.scalars(
+                select(OrderItem)
+                .where(OrderItem.order_id == order.id)
+                .order_by(OrderItem.id)
+                .with_for_update()
+            )
+        ).all()
+    )
+    _ensure_unique_current_variants(existing)
+    actual_snapshot = {item.variant_id: item.quantity for item in existing}
+    expected_snapshot = {line.variant_id: line.quantity for line in payload.expected_items}
+    if actual_snapshot != expected_snapshot:
+        raise HTTPException(409, "Draft items changed since they were last read")
+
+    existing_by_variant = {item.variant_id: item for item in existing}
+    incoming_by_variant = {line.variant_id: line for line in payload.items}
+    changed = False
+    for item in existing:
+        line = incoming_by_variant.get(item.variant_id)
+        if line is None:
+            await session.delete(item)
+            changed = True
+        elif item.quantity != line.quantity:
+            item.quantity = line.quantity
+            changed = True
+    for line in payload.items:
+        if line.variant_id not in existing_by_variant:
+            session.add(
+                OrderItem(order_id=order.id, variant_id=line.variant_id, quantity=line.quantity)
+            )
+            changed = True
+
+    await session.flush()
+    if changed:
+        await record_operation(
+            session,
+            action="pos.order.draft_items_replaced",
+            actor_id=cast(UUID, pos_session.user_id),
+            resource_type="order",
+            resource_id=order.id,
+            company_id=cast(UUID, site.company_id),
+        )
+    response = await _view(session, order)
+    key.response_status = 200
+    key.response_body = response.model_dump(mode="json")
+    key.completed_at = datetime.now(UTC)
+    return response

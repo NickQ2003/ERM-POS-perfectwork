@@ -23,5 +23,21 @@ export function createPosDraftsAccess(send: PosRequest): PosDraftsAccess {
             : 'No se pudo guardar el borrador.'
         return Object.assign(new Error(message), { status })
       }),
+    update: (id, items, key, expectedItems) =>
+      send(
+        `/orders/${encodeURIComponent(id)}/items`,
+        { mutation: { body: { items, expected_items: expectedItems }, key, method: 'PUT' } },
+        (status) =>
+          Object.assign(
+            new Error(
+              status === 422
+                ? 'Revisa las cantidades y que todas las variantes sigan publicadas para POS.'
+                : status === 409
+                  ? 'Este borrador cambió. Actualiza la lista y vuelve a abrirlo antes de guardar.'
+                  : 'No se pudo actualizar el borrador.',
+            ),
+            { status },
+          ),
+      ),
   }
 }

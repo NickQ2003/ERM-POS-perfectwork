@@ -32,6 +32,12 @@ export type PosDraftsAccess = {
   catalog: (offset: number, signal: AbortSignal) => Promise<PosCatalogPage>
   list: (signal: AbortSignal) => Promise<PosDraft[]>
   create: (items: PosDraftLine[], key: string) => Promise<PosDraft>
+  update?: (
+    id: string,
+    items: PosDraftLine[],
+    key: string,
+    expectedItems: PosDraftLine[],
+  ) => Promise<PosDraft>
 }
 
 type PosDraftsPanelProps = {
@@ -41,6 +47,7 @@ type PosDraftsPanelProps = {
 
 type RequestError = Error & { status?: number }
 type DraftLine = PosDraftLine & { sku: string; productName: string; variantName: string }
+type DraftEdit = { id: string; expectedItems: PosDraftLine[] }
 
 function errorStatus(reason: unknown) {
   return typeof reason === 'object' && reason !== null && 'status' in reason
@@ -68,6 +75,9 @@ export function PosDraftsPanel({ access, onExpired }: PosDraftsPanelProps) {
   const [draftError, setDraftError] = useState('')
   const [draftUnavailable, setDraftUnavailable] = useState(false)
   const [lines, setLines] = useState<DraftLine[]>([])
+  const [editing, setEditing] = useState<DraftEdit | null>(null)
+  const editingId = editing?.id
+  const editorHeading = useRef<HTMLHeadingElement>(null)
   const [createError, setCreateError] = useState('')
   const [createUnavailable, setCreateUnavailable] = useState(false)
   const [creating, setCreating] = useState(false)
@@ -187,8 +197,36 @@ export function PosDraftsPanel({ access, onExpired }: PosDraftsPanelProps) {
     setCreateUnavailable(false)
   }
 
-  async function createDraft() {
+  function beginEdit(order: PosDraft) {
+    if (createInFlight.current) return
+    if (lines.length && !window.confirm('¿Descartar los cambios sin guardar?')) return
+    setEditing({
+      id: order.id,
+      expectedItems: order.items.map(({ variant_id, quantity }) => ({ variant_id, quantity })),
+    })
+    setLines(
+      order.items.map((item) => {
+        const variant = catalogPage?.items.find((entry) => entry.variant_id === item.variant_id)
+        return {
+          variant_id: item.variant_id,
+          quantity: item.quantity,
+          sku: variant?.sku ?? item.variant_id,
+          productName: variant?.product_name ?? 'Variante del borrador',
+          variantName: variant?.variant_name ?? '',
+        }
+      }),
+    )
+    setCreateError('')
+    setCreateUnavailable(false)
+    setCanRetryCreate(false)
+    setMessage('')
+    editorHeading.current?.focus()
+  }
+
+  async function saveDraft() {
     if (createInFlight.current || lines.length === 0) return
+    const update = access.update
+    if (editing && !update) return
     const invalid = lines.some(
       ({ quantity }) => !/^\d+(?:\.\d{1,6})?$/.test(quantity) || /^0+(?:\.0+)?$/.test(quantity),
     )
@@ -200,7 +238,7 @@ export function PosDraftsPanel({ access, onExpired }: PosDraftsPanelProps) {
       return
     }
     const payload = lines.map(({ variant_id, quantity }) => ({ variant_id, quantity }))
-    const fingerprint = JSON.stringify(payload)
+    const fingerprint = JSON.stringify([editing, payload])
     if (pendingCreate.current?.fingerprint !== fingerprint) {
       pendingCreate.current = { fingerprint, key: crypto.randomUUID() }
     }
@@ -214,12 +252,17 @@ export function PosDraftsPanel({ access, onExpired }: PosDraftsPanelProps) {
     const controller = new AbortController()
     createController.current = controller
     try {
-      const created = await access.create(payload, pendingCreate.current.key)
+      const key = pendingCreate.current.key
+      const saved =
+        editing && update
+          ? await update(editing.id, payload, key, editing.expectedItems)
+          : await access.create(payload, key)
       if (!mounted.current || controller.signal.aborted) return
       pendingCreate.current = null
       setLines([])
+      setEditing(null)
       setCanRetryCreate(false)
-      setMessage(`Borrador ${created.id} creado.`)
+      setMessage(`Borrador ${saved.id} ${editingId ? 'actualizado' : 'creado'}.`)
       startDrafts()
     } catch (reason) {
       if (!mounted.current || controller.signal.aborted) return
@@ -316,7 +359,7 @@ export function PosDraftsPanel({ access, onExpired }: PosDraftsPanelProps) {
                   </dl>
                   <button
                     type="button"
-                    disabled={selected || lines.length >= 100}
+                    disabled={creating || selected || lines.length >= 100}
                     onClick={() => addLine(item)}
                     aria-label={`${selected ? 'Añadido' : 'Añadir'} ${item.sku}`}
                   >
@@ -334,9 +377,25 @@ export function PosDraftsPanel({ access, onExpired }: PosDraftsPanelProps) {
       <section className="pos-drafts__panel" aria-labelledby="pos-create-heading">
         <div className="pos-drafts__section-heading">
           <div>
-            <h3 id="pos-create-heading">Nuevo borrador</h3>
+            <h3 id="pos-create-heading" tabIndex={-1} ref={editorHeading}>
+              {editingId ? 'Editar borrador' : 'Nuevo borrador'}
+            </h3>
             <p>Sin cliente, reserva, cobro ni confirmación de venta.</p>
           </div>
+          {editingId && (
+            <button
+              type="button"
+              disabled={creating}
+              onClick={() => {
+                setEditing(null)
+                setLines([])
+                setCreateError('')
+                setCanRetryCreate(false)
+              }}
+            >
+              Cancelar edición
+            </button>
+          )}
         </div>
         {lines.length === 0 ? (
           <p className="pos-drafts__empty">
@@ -346,7 +405,7 @@ export function PosDraftsPanel({ access, onExpired }: PosDraftsPanelProps) {
           <form
             onSubmit={(event) => {
               event.preventDefault()
-              void createDraft()
+              void saveDraft()
             }}
           >
             <ul className="pos-drafts__lines">
@@ -363,12 +422,14 @@ export function PosDraftsPanel({ access, onExpired }: PosDraftsPanelProps) {
                     <input
                       inputMode="decimal"
                       value={line.quantity}
+                      disabled={creating}
                       onChange={(event) => updateQuantity(line.variant_id, event.target.value)}
                       aria-label={`Cantidad ${line.sku}`}
                     />
                   </label>
                   <button
                     type="button"
+                    disabled={creating || (Boolean(editingId) && lines.length === 1)}
                     onClick={() => {
                       setLines((current) =>
                         current.filter((item) => item.variant_id !== line.variant_id),
@@ -392,8 +453,8 @@ export function PosDraftsPanel({ access, onExpired }: PosDraftsPanelProps) {
               >
                 <span>{createError}</span>
                 {!createUnavailable && canRetryCreate && !creating && (
-                  <button type="button" onClick={() => void createDraft()}>
-                    Reintentar creación
+                  <button type="button" onClick={() => void saveDraft()}>
+                    {editingId ? 'Reintentar edición' : 'Reintentar creación'}
                   </button>
                 )}
               </div>
@@ -401,7 +462,13 @@ export function PosDraftsPanel({ access, onExpired }: PosDraftsPanelProps) {
             <div className="pos-drafts__actions">
               <span>{lines.length} de 100 variantes</span>
               <button type="submit" className="pos-drafts__primary" disabled={creating}>
-                {creating ? 'Creando…' : 'Crear borrador'}
+                {creating
+                  ? editingId
+                    ? 'Guardando…'
+                    : 'Creando…'
+                  : editingId
+                    ? 'Guardar cambios'
+                    : 'Crear borrador'}
               </button>
             </div>
           </form>
@@ -465,6 +532,16 @@ export function PosDraftsPanel({ access, onExpired }: PosDraftsPanelProps) {
                     </li>
                   ))}
                 </ul>
+                {access.update && (
+                  <button
+                    type="button"
+                    aria-label={`Editar borrador ${order.id}`}
+                    disabled={creating}
+                    onClick={() => beginEdit(order)}
+                  >
+                    Editar
+                  </button>
+                )}
               </li>
             ))}
           </ul>
