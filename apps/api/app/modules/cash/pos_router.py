@@ -90,7 +90,7 @@ async def current_cash(
             .where(OrderPayment.cash_session_id.in_([record.id for record in records]))
             .group_by(OrderPayment.cash_session_id)
         )
-        payments = dict(amounts.tuples())
+        payments = dict(amounts.tuples().all())
         for record, item in zip(records, items, strict=True):
             sales = payments.get(record.id, Decimal("0.00"))
             expected = record.opening_amount + sales
