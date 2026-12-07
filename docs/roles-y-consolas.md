@@ -216,4 +216,10 @@ erDiagram
     CATALOG_VARIANT ||--o{ BOM_COMPONENT : insumo
     USER ||--o{ WORKFLOW_TEMPLATE : registra
     WORKFLOW_TEMPLATE ||--o{ WORKFLOW_VERSION : versiona
+    CATALOG_PRODUCT ||--o{ PRODUCT_PIPELINE_VERSION : configura
+    PRODUCT_PIPELINE_VERSION ||--|{ PRODUCT_PIPELINE_PROCESS : ordena
+    WORKFLOW_VERSION ||--o{ PRODUCT_PIPELINE_PROCESS : fija_version
+    ORDER ||--o{ ORDER_PAYMENT : registra_abono
+    POS_CASH_SESSION ||--o{ ORDER_PAYMENT : contabiliza
+    ORDER_ITEM o|--o| INVENTORY_RESERVATION : vincula_stock
 ```

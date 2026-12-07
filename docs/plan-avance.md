@@ -194,3 +194,19 @@ ficticia abrió caja, cotizó 2 unidades, confirmó la reserva, registró dos ab
 entregó contra las reservas y cerró con diferencia cero. PostgreSQL comprobó
 reintentos y aislamiento por sede. La entrega de esta demo exige pago completo.
 Las tiendas, las pasarelas y la confirmación fuera de `test` no se habilitaron.
+
+**Primer corte de configuración de fabricación:** reutilizar plantillas y
+versiones de workflows como procesos universales y sus pasos internos. Desde
+la ficha de producto, guardar una lista ordenada de versiones concretas como
+una nueva revisión de demostración; consultar revisiones anteriores sin
+cambiarlas. Mostrar la BOM vigente de cada variante desde el módulo existente.
+Guardar el pipeline por sí solo no libera órdenes ni reserva materiales.
+En Chrome se verificó guardar dos revisiones con distinto orden, consultar el
+historial y leer la BOM sellada del pendón ficticio. Suite final: 193 pruebas
+de backend y 119 de frontend; formato, lint, tipado y build verificados.
+
+**Siguiente corte de fabricación:** vincular la orden de producción a su línea
+comercial y fijar las versiones elegidas del pipeline y la BOM al liberarla.
+El recorrido será con reservas y consumos trazables, operarios autorizados e
+identificadores de impresión. La tabla real de procesos, las reglas de consumo
+y los permisos de planta siguen pendientes de aprobación.

@@ -84,3 +84,9 @@ interno y la conciliación compara cierre declarado contra apertura más
 abonos de la caja. El [diagrama de venta](diagramas/03_pos_inventory_e2e.mmd)
 también enumera las operaciones objetivo de fabricación, cancelaciones y
 devoluciones, que aún no son parte de esta demo.
+
+En la demo local, consulta `venta-demo.env` en la raíz para la URL y el
+usuario ficticio. Elige **PerfectWork · Punto de venta demo**, abre caja y
+añade el artículo `DEMO-TAR-001` (12.500 COP por unidad). La misma cuenta
+puede consultar **Supercupos · Punto de venta demo** (9.000 COP por unidad)
+para ver que el precio cambia y la disponibilidad del almacén es la misma.

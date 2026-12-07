@@ -9,10 +9,10 @@ flowchart LR
     Admin --> Shortcut["Acceso rápido"]
     Shortcut -->|"enlace; no concede acceso"| POS
     Commercial --> Product["Ficha de producto · variantes, imágenes y publicación"]
-    Product -.-> Manufacturing["Configuración de fabricación · objetivo"]
+    Product --> Manufacturing["Fabricación · pipeline versionado y consulta BOM"]
     Commercial -.-> Returns["Devoluciones · objetivo"]
     Operations -.-> Jobs["Órdenes de producción y trabajos de impresión · objetivo"]
     Administration -.-> BackOffice["Personal, nómina, auditoría y reportes · objetivo"]
     POS --> Site["Acceso por sede · caja, catálogo y pedidos"]
-    Site -.-> Sale["Abonos, entrega y comprobante · objetivo"]
+    Site --> Sale["Abonos, entrega y comprobante · demo de stock"]
     ShopFloor -.-> Tasks["Órdenes asignadas, transiciones e historial autorizado"]
