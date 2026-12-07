@@ -69,3 +69,18 @@ responde `409`; se debe abrir de nuevo el borrador antes de aplicar cambios.
 El alcance y las decisiones del piloto se registran en
 [plan-avance.md](plan-avance.md). Las ventas, los cobros y la publicación
 pública quedan fuera de este corte.
+
+## Demo aislada de venta de stock
+
+Con `APP_ENVIRONMENT=test`, `APP_TEST_STOCK_CONFIRMATION_ENABLED=true` y los
+tres flags del piloto activos, `/pos` permite revisar el total en COP y
+confirmar un pedido de stock. La caja debe estar abierta: el servidor
+valida precio y cantidades y toma la pareja titular–ubicación de la sede.
+Confirmar reserva; entregar consume esa reserva y registra la salida física.
+
+En **Pedidos de stock confirmados** se registran abonos en efectivo
+ficticios. Para esta demo la entrega exige saldo cero. El comprobante es
+interno y la conciliación compara cierre declarado contra apertura más
+abonos de la caja. El [diagrama de venta](diagramas/03_pos_inventory_e2e.mmd)
+también enumera las operaciones objetivo de fabricación, cancelaciones y
+devoluciones, que aún no son parte de esta demo.

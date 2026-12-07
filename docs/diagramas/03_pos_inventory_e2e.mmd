@@ -1,0 +1,22 @@
+flowchart TD
+    SignIn["Entrar al POS · empresa derivada de la sede autorizada"] --> Open["Abrir caja"]
+    Open --> Browse["Consultar catálogo publicado, precio y saldo compartido"]
+    Browse --> Draft["Crear o editar borrador"]
+    Draft --> Quote["Revisar cantidades y total COP"]
+    Quote --> Check{"¿Precio, líneas, caja y existencias válidos?"}
+    Check -->|No| Draft
+    Check -->|Sí| Confirm["Confirmar · fijar precio y reservar existencias"]
+    Confirm --> Financial["Registrar pagos o abonos · saldo independiente"]
+    Confirm --> Fulfillment{"Abastecimiento por línea"}
+    Fulfillment -->|Stock| Prepare["Preparar entrega"]
+    Fulfillment -. fabricable .-> Manufacture["Ejecutar orden de producción"]
+    Manufacture -.-> Prepare
+    Prepare --> Gate{"¿Entrega autorizada según política y preparación?"}
+    Financial --> Gate
+    Gate -->|No| Hold["Esperar pago, preparación o autorización"]
+    Hold --> Gate
+    Gate -->|Sí| Deliver["Entregar · consumir reserva y registrar salida una vez"]
+    Deliver --> Receipt["Comprobante interno · historial de pedido"]
+    Confirm -. cancelación .-> Adjust["Liberar reservas o registrar reversión según etapa"]
+    Deliver -. devolución .-> Adjust
+    Financial --> Close["Declarar cierre y conciliar caja"]

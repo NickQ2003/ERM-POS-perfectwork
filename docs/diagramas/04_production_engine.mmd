@@ -1,0 +1,18 @@
+flowchart TD
+    Global["1 · Procesos universales versionados"] --> Product["2 · Pipeline ordenado en la ficha del producto"]
+    Product --> Steps["3 · Pasos, estados, transiciones, responsables y reglas de consumo"]
+    Steps --> Publish["Aprobar versión del pipeline"]
+    BOM["BOM aprobada por variante"] --> Resolve
+    Publish --> Resolve["Resolver y fijar ambas versiones"]
+    Demand["Línea fabricable confirmada"] --> Resolve
+    Resolve --> Order["4 · Orden de producción, operarios e identificadores de impresión"]
+    Order --> Reservation{"¿Materiales ya vinculados?"}
+    Reservation -->|Sí| Reuse["Reutilizar reserva"]
+    Reservation -->|No| Reserve["Reservar con el módulo de inventario"]
+    Reuse --> Transition{"¿Transición permitida para este operario?"}
+    Reserve --> Transition
+    Transition -->|No| Reject["Rechazar sin mutar stock ni estado"]
+    Transition -->|Sí| Record["Registrar evento y consumo idempotente si corresponde"]
+    Record --> Done{"¿Pipeline terminado?"}
+    Done -->|No| Transition
+    Done -->|Sí| Finished["Registrar producto terminado para entrega y seguimiento"]

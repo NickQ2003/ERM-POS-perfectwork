@@ -1,0 +1,18 @@
+flowchart LR
+    Entry["Entradas independientes"] --> Admin["NEXUS administrativo · /app"]
+    Entry --> POS["POS · /pos"]
+    Entry -.-> ShopFloor["Consola de producción · objetivo"]
+    Admin --> General["General · Inicio y seguimiento"]
+    Admin --> Commercial["Comercial · Catálogo, clientes, pedidos, canales y precios"]
+    Admin --> Operations["Operaciones · Inventario, caja, BOM y workflows"]
+    Admin --> Administration["Administración · Empresas, titular, ubicaciones, usuarios, roles y sedes"]
+    Admin --> Shortcut["Acceso rápido"]
+    Shortcut -->|"enlace; no concede acceso"| POS
+    Commercial --> Product["Ficha de producto · variantes, imágenes y publicación"]
+    Product -.-> Manufacturing["Configuración de fabricación · objetivo"]
+    Commercial -.-> Returns["Devoluciones · objetivo"]
+    Operations -.-> Jobs["Órdenes de producción y trabajos de impresión · objetivo"]
+    Administration -.-> BackOffice["Personal, nómina, auditoría y reportes · objetivo"]
+    POS --> Site["Acceso por sede · caja, catálogo y pedidos"]
+    Site -.-> Sale["Abonos, entrega y comprobante · objetivo"]
+    ShopFloor -.-> Tasks["Órdenes asignadas, transiciones e historial autorizado"]

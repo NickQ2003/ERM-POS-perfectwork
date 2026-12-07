@@ -167,3 +167,30 @@ autorización de operación real ni sustituyen los bloqueos de negocio.
 - Verificación del corte: 191 pruebas de API en PostgreSQL aislado y 117 de
   frontend; formato, lint, tipado, compilación web y sintaxis Mermaid correctos.
 - [Plan, recorrido y diagramas Mermaid de consolas, casos de uso y datos](roles-y-consolas.md).
+
+## Siguiente entrega: venta y fabricación en entorno aislado
+
+1. **Venta de stock POS.** Mostrar precio vigente y disponibilidad. Confirmar
+   un borrador con caja abierta utilizando la confirmación compartida de pedidos.
+   Derivar empresa, sede, titular y ubicación en el servidor; rechazar cambios
+   de líneas/precio, stock insuficiente, sedes ajenas y reintentos que cambien
+   la operación. La confirmación fija el precio y reserva; no descuenta el
+   saldo físico. Demo sobre PostgreSQL aislado con confirmación solo en `test`.
+2. **Cobro y entrega de stock.** Probar abonos internos, saldo pendiente y
+   salida contra la reserva en un recorrido ficticio. Mantener estados
+   financiero y de entrega separados de la confirmación comercial.
+3. **Fabricación.** Configurar desde producto un pipeline aprobado y una BOM
+   por variante; ejecutar una orden con esas versiones fijas, consumir su
+   reserva una vez, asociar identificadores de impresión y registrar salida
+   a producto terminado. Validar con un proceso ficticio.
+
+El orden anterior permite mostrar la venta de stock antes de definir las
+etapas reales de planta. Pasarela, conciliación real, cancelaciones y
+devoluciones con efecto comercial, reglas de pedidos mixtos y cambios al
+contrato de autenticación requieren sus propias decisiones de negocio.
+
+**Venta de stock verificada en la demo:** en Chrome a 390 px, una cuenta
+ficticia abrió caja, cotizó 2 unidades, confirmó la reserva, registró dos abonos,
+entregó contra las reservas y cerró con diferencia cero. PostgreSQL comprobó
+reintentos y aislamiento por sede. La entrega de esta demo exige pago completo.
+Las tiendas, las pasarelas y la confirmación fuera de `test` no se habilitaron.

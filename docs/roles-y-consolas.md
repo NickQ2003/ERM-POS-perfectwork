@@ -105,6 +105,17 @@ en Git. Repetir el provisionamiento de la misma cuenta no crea otra.
 
 ## 1. Flujo entre las consolas
 
+Los diagramas de la siguiente entrega separan
+[navegación](diagramas/01_navigation.mmd),
+[arquitectura del backend](diagramas/02_backend_architecture.mmd),
+[venta POS e inventario](diagramas/03_pos_inventory_e2e.mmd) y
+[motor de producción](diagramas/04_production_engine.mmd). Los flujos de
+negocio describen el objetivo; el [plan de avance](plan-avance.md) indica qué
+está disponible en la demo y qué falta.
+
+El mapa siguiente describe únicamente **navegación**. Los accesos
+administrativo y POS son entradas independientes.
+
 ```mermaid
 flowchart TD
     Login["Ingreso administrativo · /login"] --> Admin["Consola NEXUS · sesión administrativa"]
@@ -113,34 +124,22 @@ flowchart TD
     Admin --> Operaciones["Operaciones"]
     Admin --> Administracion["Administración"]
     Admin --> Rapido["Acceso rápido · Punto de venta"]
-    General --> Comercial
-    General --> Operaciones
     Comercial --> Catalogo["Catálogo · variantes, precios por canal e imágenes"]
     Comercial --> Clientes["Clientes"]
     Comercial --> Pedidos["Pedidos en borrador"]
-    Catalogo --> Pedidos
-    Clientes -->|"cliente opcional"| Pedidos
     Operaciones --> Stock["Inventario · movimientos, reservas y liberación"]
     Operaciones --> Caja["Caja administrativa · por empresa"]
     Operaciones --> BOM["Recetas BOM · simulación"]
     Operaciones --> Workflow["Plantillas de workflow · versiones"]
-    Catalogo --> Stock
-    Catalogo --> BOM
     Administracion --> Config["Configuración · empresas, titulares y ubicaciones"]
     Administracion --> Roles["Usuarios y roles · permisos por servicio"]
     Administracion --> Sedes["Sedes POS · perfiles y alcance de inventario"]
-    Config --> Sedes
-    Roles -->|"cuenta existente"| Sedes
-    Rapido --> LoginPOS["Ingreso POS · sede + correo + contraseña"]
-    Sedes -. "asignación activa" .-> LoginPOS
+    EntradaPOS["Entrada directa · /pos"] --> LoginPOS["Ingreso POS · sede + correo + contraseña"]
+    Rapido -->|"enlace"| EntradaPOS
     LoginPOS --> POS["Consola POS · sesión ligada a la sede"]
     POS --> CajaPOS["Caja declarativa de la sede"]
     POS --> StockPOS["Disponibilidad POS · consulta"]
-    POS --> BorradorPOS["Creación y edición de borradores de la sede"]
-    Catalogo -->|"publicación POS por empresa"| StockPOS
-    Stock -->|"mismo saldo físico"| StockPOS
-    StockPOS --> BorradorPOS
-    POS -->|"cerrar y cambiar de sede"| LoginPOS
+    POS --> BorradorPOS["Pedidos de la sede"]
 ```
 
 ## 2. Casos de uso

@@ -1,0 +1,28 @@
+flowchart TD
+    Admin["React · NEXUS"] --> API["FastAPI · monolito modular"]
+    POS["React · POS"] --> API
+    ShopFloor["React · Producción · objetivo"] -.-> API
+    Channels["Tiendas y portal de seguimiento · objetivo"] -.-> API
+    API --> Identity["Identidad única · autorización y sesiones por contexto"]
+    API --> Orders["Pedidos · borradores, confirmación y entrega"]
+    API --> Offer["Vista comercial · publicación, precio y disponibilidad"]
+    API --> Cash["Caja · reglas compartidas por ámbito operativo"]
+    API --> Customers["Clientes · acceso según función"]
+    API -.-> Production["Producción · ejecución"]
+    API -.-> BackOffice["Nómina, auditoría y reportes"]
+    Offer --> Catalog["Catálogo · variantes, publicación y precios"]
+    Offer --> Inventory["Inventario · saldo, movimientos y reservas"]
+    Orders --> Catalog
+    Orders --> Inventory
+    Orders -. "demanda por línea" .-> Production
+    Production -.-> Inventory
+    Production -.-> Rules["Procesos, pipelines y BOM versionados"]
+    Identity --> DB[("PostgreSQL")]
+    Catalog --> DB
+    Orders --> DB
+    Inventory --> DB
+    Cash --> DB
+    Customers --> DB
+    Production -.-> DB
+    Rules -.-> DB
+    BackOffice -.-> DB
