@@ -363,6 +363,50 @@ async def test_disabled_gate_returns_503_without_writes(confirmation_http) -> No
         assert await session.scalar(select(func.count()).select_from(InventoryReservation)) == 0
 
 
+async def test_product_pipeline_pins_workflow_versions_in_order(confirmation_http) -> None:
+    from app.modules.catalog.models import CatalogProduct
+    from app.modules.workflows.models import WorkflowTemplate, WorkflowVersion
+
+    client, factory = confirmation_http
+    auth, actor_id = await _owner(client, factory)
+    async with factory.begin() as session:
+        product = CatalogProduct(name="Producto fabricable de prueba", product_type="sellable")
+        design = WorkflowTemplate(name="Diseño", owner_user_id=actor_id)
+        printing = WorkflowTemplate(name="Impresión", owner_user_id=actor_id)
+        session.add_all([product, design, printing])
+        await session.flush()
+        first = WorkflowVersion(
+            template_id=design.id, version=1, definition={}, created_by=actor_id
+        )
+        second = WorkflowVersion(
+            template_id=printing.id, version=1, definition={}, created_by=actor_id
+        )
+        revised = WorkflowVersion(
+            template_id=design.id, version=2, definition={}, created_by=actor_id
+        )
+        session.add_all([first, second, revised])
+        await session.flush()
+        path = f"/api/v1/catalog/products/{product.id}/production-pipeline"
+        first_id, second_id, revised_id = map(str, (first.id, second.id, revised.id))
+    empty = await client.get(path, headers=auth)
+    assert empty.status_code == 200 and empty.json() is None
+    invalid = await client.post(
+        path, json={"workflow_version_ids": [first_id, revised_id]}, headers=auth
+    )
+    assert invalid.status_code == 422
+    for version, ids in [(1, [first_id, second_id]), (2, [second_id, revised_id])]:
+        saved = await client.post(path, json={"workflow_version_ids": ids}, headers=auth)
+        assert saved.status_code == 201, saved.text
+        assert saved.json()["version"] == version
+        assert [step["workflow_version_id"] for step in saved.json()["processes"]] == ids
+    previous = await client.get(f"{path}?version=1", headers=auth)
+    assert [step["workflow_version_id"] for step in previous.json()["processes"]] == [
+        first_id,
+        second_id,
+    ]
+    assert (await client.get(path)).status_code == 401
+
+
 async def test_confirmation_auth_and_does_not_run_in_production(confirmation_http) -> None:
     from app.core.config import Settings
 

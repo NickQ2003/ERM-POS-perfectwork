@@ -23,6 +23,7 @@ from app.modules.orders.router import router as orders_router
 from app.modules.pos.inventory_router import router as pos_inventory_router
 from app.modules.pos.orders_router import router as pos_orders_router
 from app.modules.pos.router import router as pos_router
+from app.modules.workflows.product_pipeline import router as product_pipeline_router
 from app.modules.workflows.router import router as workflows_router
 
 api_router = APIRouter()
@@ -40,6 +41,7 @@ api_router.include_router(audit_router)
 api_router.include_router(inventory_router)
 api_router.include_router(orders_router)
 api_router.include_router(workflows_router)
+api_router.include_router(product_pipeline_router)
 
 
 @api_router.get("/service-info", tags=["system"], summary="API metadata")

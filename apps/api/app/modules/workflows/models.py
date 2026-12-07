@@ -39,3 +39,25 @@ class WorkflowVersion(UUIDPrimaryKeyMixin, Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class ProductPipelineVersion(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "product_pipeline_versions"
+    __table_args__ = (
+        UniqueConstraint("product_id", "version", name="uq_product_pipeline_version"),
+    )
+
+    product_id: Mapped[UUID] = mapped_column(ForeignKey("catalog_products.id"))
+    version: Mapped[int] = mapped_column(Integer)
+    created_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ProductPipelineProcess(Base):
+    __tablename__ = "product_pipeline_processes"
+
+    pipeline_version_id: Mapped[UUID] = mapped_column(
+        ForeignKey("product_pipeline_versions.id"), primary_key=True
+    )
+    position: Mapped[int] = mapped_column(primary_key=True)
+    workflow_version_id: Mapped[UUID] = mapped_column(ForeignKey("workflow_versions.id"))

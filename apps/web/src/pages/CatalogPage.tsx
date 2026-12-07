@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 
 import { useAuth } from '../auth/auth-context'
 import { CatalogDefinitions } from './CatalogDefinitions'
+import { ProductManufacturing } from './ProductManufacturing'
 import './CatalogPage.css'
 
 type Product = {
@@ -31,7 +32,7 @@ type ProductMedia = { id: string; content_type: 'image/jpeg' | 'image/png'; prev
 type Channel = 'pos' | 'perfectwork_web' | 'supercupos_web'
 
 const channels: Channel[] = ['pos', 'perfectwork_web', 'supercupos_web']
-const detailSections = ['datos', 'variantes', 'precios', 'imagenes'] as const
+const detailSections = ['datos', 'variantes', 'precios', 'imagenes', 'fabricacion'] as const
 const priceChannels: { channel: Channel; title: string }[] = [
   { channel: 'supercupos_web', title: 'Precio mayorista · Supercupos' },
   { channel: 'perfectwork_web', title: 'Precio minorista · PerfectWork' },
@@ -641,6 +642,7 @@ export function CatalogPage() {
               ['variantes', 'Variantes'],
               ['precios', 'Precios y publicación'],
               ['imagenes', 'Imágenes'],
+              ['fabricacion', 'Fabricación'],
             ].map(([section, label]) => (
               <Link
                 key={section}
@@ -662,6 +664,9 @@ export function CatalogPage() {
         <p className="notice notice--error" role="alert">
           No se pudo abrir esta ficha: {directProductError}
         </p>
+      )}
+      {productId && currentProduct && detailSection === 'fabricacion' && (
+        <ProductManufacturing key={productId} productId={productId} variants={variants} />
       )}
       {error && (
         <div className="notice notice--error" role="alert">
