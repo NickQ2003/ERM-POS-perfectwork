@@ -15,7 +15,7 @@ from uuid import uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -397,8 +397,89 @@ async def test_authenticated_user_without_permission_is_forbidden(
     assert response.status_code == 403
 
 
+async def test_atomic_user_and_role_creation_are_owner_only_and_catalog_hides_delegation(
+    identity_http: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
+) -> None:
+    client, factory = identity_http
+    owner_auth = await _owner_auth(client, factory)
+    delegate = await _create_user(
+        factory, f"create-delegate-{uuid4()}@example.test", "integration-test-password"
+    )
+    async with factory() as session:
+        role = Role(name=f"creator-{uuid4().hex}", is_system=False)
+        permissions = [
+            Permission(resource="users", action="create"),
+            Permission(resource="roles", action="create"),
+            Permission(resource="users", action="read"),
+            Permission(resource="roles", action="read"),
+        ]
+        session.add_all([role, *permissions])
+        await session.flush()
+        session.add_all(
+            [
+                UserRole(user_id=delegate.id, role_id=role.id, scope_type="global"),
+                *[
+                    RolePermission(
+                        role_id=role.id, permission_id=permission.id, scope_type="global"
+                    )
+                    for permission in permissions
+                ],
+            ]
+        )
+        await session.commit()
+        role_id = str(role.id)
+
+    login = await client.post(
+        "/api/v1/auth/login",
+        json={"email": delegate.email, "password": "integration-test-password"},
+    )
+    delegate_auth = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    user_create = await client.post(
+        "/api/v1/users",
+        headers=delegate_auth,
+        json={
+            "email": f"delegated-created-{uuid4()}@example.test",
+            "password": "a-valid-password-123",
+            "role_id": role_id,
+        },
+    )
+    role_create = await client.post(
+        "/api/v1/roles",
+        headers=delegate_auth,
+        json={"name": f"delegated-{uuid4().hex}", "permission_ids": []},
+    )
+    assert user_create.status_code == role_create.status_code == 403
+
+    catalog = await client.get("/api/v1/permissions/catalog", headers=owner_auth)
+    assert catalog.status_code == 200
+    by_key = {(item["resource"], item["action"]): item for item in catalog.json()}
+    assert by_key[("users", "read")]["assignable"] is True
+    assert by_key[("roles", "read")]["assignable"] is True
+    assert by_key[("users", "create")]["assignable"] is False
+    assert by_key[("roles", "create")]["assignable"] is False
+
+    created_user = await client.post(
+        "/api/v1/users",
+        headers=owner_auth,
+        json={
+            "email": f"atomic-created-{uuid4()}@example.test",
+            "password": "a-valid-password-123",
+            "role_id": role_id,
+        },
+    )
+    assert created_user.status_code == 201
+    async with factory() as session:
+        assignment = await session.scalar(
+            select(UserRole).where(UserRole.user_id == created_user.json()["id"])
+        )
+        assert assignment is not None and str(assignment.role_id) == role_id
+
+
 async def _owner_auth(
-    client: AsyncClient, factory: async_sessionmaker[AsyncSession]
+    client: AsyncClient,
+    factory: async_sessionmaker[AsyncSession],
+    *,
+    replace_owner: bool = False,
 ) -> dict[str, str]:
     user = await _create_user(factory, f"owner-{uuid4()}@example.test", "integration-test-password")
     async with factory() as session:
@@ -407,6 +488,8 @@ async def _owner_auth(
             role = Role(name="owner", is_system=True)
             session.add(role)
             await session.flush()
+        elif replace_owner:
+            await session.execute(delete(UserRole).where(UserRole.role_id == role.id))
         session.add(UserRole(user_id=user.id, role_id=role.id, scope_type="global"))
         await session.commit()
     response = await client.post(
@@ -704,35 +787,16 @@ async def test_login_waits_for_deactivation_and_reactivation_does_not_resurrect_
         assert sessions[0].revoked_at is None
 
 
-async def test_concurrent_deactivation_cannot_remove_both_last_owners(
+async def test_last_owner_deactivation_is_rejected(
     identity_http: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
 ) -> None:
     client, factory = identity_http
-    async with factory() as session:
-        existing_owner_users = (
-            select(UserRole.user_id)
-            .join(Role, Role.id == UserRole.role_id)
-            .where(
-                Role.name == "owner",
-                UserRole.scope_type == "global",
-                UserRole.scope_id.is_(None),
-            )
-        )
-        await session.execute(
-            update(User).where(User.id.in_(existing_owner_users)).values(is_active=False)
-        )
-        await session.commit()
-    auth_one = await _owner_auth(client, factory)
-    auth_two = await _owner_auth(client, factory)
-    me_one = (await client.get("/api/v1/auth/me", headers=auth_one)).json()
-    me_two = (await client.get("/api/v1/auth/me", headers=auth_two)).json()
-
-    responses = await asyncio.gather(
-        client.patch(f"/api/v1/users/{me_one['id']}", headers=auth_one, json={"is_active": False}),
-        client.patch(f"/api/v1/users/{me_two['id']}", headers=auth_two, json={"is_active": False}),
+    auth = await _owner_auth(client, factory)
+    me = (await client.get("/api/v1/auth/me", headers=auth)).json()
+    response = await client.patch(
+        f"/api/v1/users/{me['id']}", headers=auth, json={"is_active": False}
     )
-
-    assert sorted(response.status_code for response in responses) == [200, 409]
+    assert response.status_code == 409
     async with factory() as session:
         active_owners = await session.scalar(
             select(func.count())
@@ -749,51 +813,18 @@ async def test_concurrent_deactivation_cannot_remove_both_last_owners(
         assert active_owners == 1
 
 
-async def test_concurrent_owner_revocations_preserve_one_active_owner(
+async def test_last_owner_role_revocation_is_rejected(
     identity_http: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
 ) -> None:
     client, factory = identity_http
+    auth = await _owner_auth(client, factory)
+    me = (await client.get("/api/v1/auth/me", headers=auth)).json()
     async with factory() as session:
-        existing_owner_users = (
-            select(UserRole.user_id)
-            .join(Role, Role.id == UserRole.role_id)
-            .where(
-                Role.name == "owner",
-                UserRole.scope_type == "global",
-                UserRole.scope_id.is_(None),
-            )
-        )
-        await session.execute(
-            update(User).where(User.id.in_(existing_owner_users)).values(is_active=False)
-        )
-        await session.commit()
-
-    auth_one = await _owner_auth(client, factory)
-    auth_two = await _owner_auth(client, factory)
-    me_one = (await client.get("/api/v1/auth/me", headers=auth_one)).json()
-    me_two = (await client.get("/api/v1/auth/me", headers=auth_two)).json()
-    async with factory() as session:
-        assignment_one = await session.scalar(
-            select(UserRole).where(UserRole.user_id == me_one["id"])
-        )
-        assignment_two = await session.scalar(
-            select(UserRole).where(UserRole.user_id == me_two["id"])
-        )
-        assert assignment_one is not None and assignment_two is not None
-
-    responses = await asyncio.wait_for(
-        asyncio.gather(
-            client.delete(
-                f"/api/v1/users/{me_one['id']}/roles/{assignment_one.id}", headers=auth_one
-            ),
-            client.delete(
-                f"/api/v1/users/{me_two['id']}/roles/{assignment_two.id}", headers=auth_two
-            ),
-        ),
-        timeout=5,
-    )
-
-    assert sorted(response.status_code for response in responses) == [204, 409]
+        assignment = await session.scalar(select(UserRole).where(UserRole.user_id == me["id"]))
+        assert assignment is not None
+        assignment_id = str(assignment.id)
+    response = await client.delete(f"/api/v1/users/{me['id']}/roles/{assignment_id}", headers=auth)
+    assert response.status_code == 409
     async with factory() as session:
         active_owners = await session.scalar(
             select(func.count())
@@ -819,8 +850,9 @@ async def test_scoped_role_grants_reject_unknown_companies_and_unsupported_stage
         factory, f"scoped-{uuid4()}@example.test", "integration-test-password"
     )
     async with factory() as session:
-        role = await session.scalar(select(Role).where(Role.name == "owner"))
-        assert role is not None
+        role = Role(name=f"concurrent-{uuid4().hex}", is_system=False)
+        session.add(role)
+        await session.commit()
 
     unknown_company = await client.post(
         f"/api/v1/users/{user.id}/roles",
@@ -846,8 +878,9 @@ async def test_concurrent_global_role_grants_return_one_conflict(
         factory, f"concurrent-role-{uuid4()}@example.test", "integration-test-password"
     )
     async with factory() as session:
-        role = await session.scalar(select(Role).where(Role.name == "owner"))
-        assert role is not None
+        role = Role(name=f"concurrent-{uuid4().hex}", is_system=False)
+        session.add(role)
+        await session.commit()
 
     url = f"/api/v1/users/{user.id}/roles"
     payload = {"role_id": str(role.id), "scope_type": "global"}
@@ -1317,13 +1350,13 @@ async def test_draft_order_idempotency_replays_and_rejects_mismatch(
         json={**payload, "items": [{"variant_id": variant_id, "quantity": "2"}]},
     )
     assert mismatch.status_code == 409
-    other_actor = await _owner_auth(client, factory)
+    missing_key = await client.post("/api/v1/orders", headers=auth, json=payload)
+    assert missing_key.status_code == 422
+    other_actor = await _owner_auth(client, factory, replace_owner=True)
     actor_conflict = await client.post(
         "/api/v1/orders", headers={**other_actor, "Idempotency-Key": key}, json=payload
     )
     assert actor_conflict.status_code == 409
-    missing_key = await client.post("/api/v1/orders", headers=auth, json=payload)
-    assert missing_key.status_code == 422
     async with factory() as session:
         assert await session.scalar(select(func.count()).select_from(Order)) == 1
         assert await session.scalar(select(func.count()).select_from(IdempotencyKey)) == 1

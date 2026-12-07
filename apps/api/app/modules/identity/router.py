@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -60,17 +61,26 @@ class LoginResponse(BaseModel):
 class CreateUserRequest(BaseModel):
     email: str = Field(min_length=3, max_length=320)
     password: str = Field(min_length=12, max_length=1024)
+    role_id: UUID
 
 
 class CreateRoleRequest(BaseModel):
     name: str = Field(min_length=2, max_length=100, pattern=r"^[a-z][a-z0-9_-]*$")
     description: str | None = Field(default=None, max_length=500)
+    permission_ids: list[UUID] = Field(max_length=100)
 
 
 class RoleView(BaseModel):
     id: str
     name: str
     description: str | None
+
+
+class PermissionCatalogItem(BaseModel):
+    id: str
+    resource: str
+    action: str
+    assignable: bool
 
 
 class UpdateUserRequest(BaseModel):
@@ -246,17 +256,30 @@ async def list_users(
 @router.post("/users", response_model=UserView, status_code=201)
 async def create_user(
     payload: CreateUserRequest,
-    _: User = Depends(require_permission("users", "create")),
+    actor: User = Depends(require_permission("users", "create")),
     session: AsyncSession = Depends(get_session),
 ) -> UserView:
+    await _require_owner(actor, session)
     email = normalize_email(payload.email)
     if await session.scalar(select(User.id).where(User.email == email)) is not None:
         raise HTTPException(409, "Email already exists")
+    role = await session.scalar(
+        select(Role).where(Role.id == payload.role_id).with_for_update(read=True)
+    )
+    if role is None or role.name in {"owner", "owner_dev"} or role.is_system:
+        raise HTTPException(422, "A delegable role is required")
     password_hash = await anyio.to_thread.run_sync(hash_password, payload.password)
-    user = User(email=email, password_hash=password_hash, is_active=True)
-    session.add(user)
+    user_id = await session.scalar(
+        insert(User)
+        .values(email=email, password_hash=password_hash, is_active=True)
+        .on_conflict_do_nothing(index_elements=[User.email])
+        .returning(User.id)
+    )
+    if user_id is None:
+        raise HTTPException(409, "Email already exists")
+    session.add(UserRole(user_id=user_id, role_id=role.id, scope_type="global"))
     await session.flush()
-    return UserView(id=str(user.id), email=user.email)
+    return UserView(id=str(user_id), email=email)
 
 
 @router.patch("/users/{user_id}", response_model=UserView)
@@ -345,6 +368,7 @@ async def _require_owner(actor: User, session: AsyncSession) -> None:
             UserRole.scope_type == "global",
             UserRole.scope_id.is_(None),
             Role.name == "owner",
+            Role.is_system.is_(True),
         )
     )
     if owner is None:
@@ -395,15 +419,73 @@ async def list_roles(
 @router.post("/roles", response_model=RoleView, status_code=201)
 async def create_role(
     payload: CreateRoleRequest,
-    _: User = Depends(require_permission("roles", "create")),
+    actor: User = Depends(require_permission("roles", "create")),
     session: AsyncSession = Depends(get_session),
 ) -> RoleView:
+    await _require_owner(actor, session)
+    if payload.name in {"owner", "owner_dev"}:
+        raise HTTPException(409, "Reserved role name")
     if await session.scalar(select(Role.id).where(Role.name == payload.name)) is not None:
         raise HTTPException(409, "Role already exists")
-    role = Role(name=payload.name, description=payload.description, is_system=False)
-    session.add(role)
+    permissions = (
+        (
+            await session.scalars(
+                select(Permission).where(Permission.id.in_(payload.permission_ids))
+            )
+        ).all()
+        if payload.permission_ids
+        else []
+    )
+    if len(permissions) != len(payload.permission_ids):
+        raise HTTPException(422, "One or more permissions do not exist")
+    if any(
+        not _permission_assignable(permission.resource, permission.action)
+        for permission in permissions
+    ):
+        raise HTTPException(422, "One or more permissions are not assignable")
+    role_id = await session.scalar(
+        insert(Role)
+        .values(name=payload.name, description=payload.description, is_system=False)
+        .on_conflict_do_nothing(index_elements=[Role.name])
+        .returning(Role.id)
+    )
+    if role_id is None:
+        raise HTTPException(409, "Role already exists")
+    session.add_all(
+        [
+            RolePermission(role_id=role_id, permission_id=permission.id, scope_type="global")
+            for permission in permissions
+        ]
+    )
     await session.flush()
-    return RoleView(id=str(role.id), name=role.name, description=role.description)
+    return RoleView(id=str(role_id), name=payload.name, description=payload.description)
+
+
+def _permission_assignable(resource: str, action: str) -> bool:
+    return (resource, action) in {
+        ("users", "read"),
+        ("roles", "read"),
+        ("cash", "read"),
+    }
+
+
+@router.get("/permissions/catalog", response_model=list[PermissionCatalogItem])
+async def permissions_catalog(
+    actor: User = Depends(current_user), session: AsyncSession = Depends(get_session)
+) -> list[PermissionCatalogItem]:
+    await _require_global_owner(actor, session)
+    permissions = (
+        await session.scalars(select(Permission).order_by(Permission.resource, Permission.action))
+    ).all()
+    return [
+        PermissionCatalogItem(
+            id=str(permission.id),
+            resource=permission.resource,
+            action=permission.action,
+            assignable=_permission_assignable(permission.resource, permission.action),
+        )
+        for permission in permissions
+    ]
 
 
 @router.patch("/roles/{role_id}", response_model=RoleView)
@@ -428,7 +510,7 @@ async def delete_role(
     _: User = Depends(require_permission("roles", "delete")),
     session: AsyncSession = Depends(get_session),
 ) -> Response:
-    role = await session.get(Role, role_id)
+    role = await session.scalar(select(Role).where(Role.id == role_id).with_for_update())
     if role is None:
         raise HTTPException(404, "Role not found")
     if role.is_system or role.name == "owner":
@@ -448,10 +530,12 @@ async def assign_user_role(
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, str | None]:
     await _require_owner(actor, session)
-    user = await session.get(User, user_id)
+    user = await session.scalar(select(User).where(User.id == user_id).with_for_update())
     role = await session.get(Role, payload.role_id)
     if user is None or role is None:
         raise HTTPException(404, "User or role not found")
+    if role.name in {"owner", "owner_dev"} or role.is_system:
+        raise HTTPException(409, "Reserved roles cannot be assigned from the console")
     if payload.scope_type == "global" and payload.scope_id is not None:
         raise HTTPException(422, "Global role assignments cannot have a scope_id")
     if payload.scope_type != "global" and payload.scope_id is None:
@@ -576,6 +660,8 @@ async def grant_role_permission(
         raise HTTPException(409, "Owner role permissions are immutable")
     if role.is_system:
         raise HTTPException(409, "System role permissions are immutable")
+    if not _permission_assignable(permission.resource, permission.action):
+        raise HTTPException(422, "Permission is not assignable")
     if payload.scope_type != "global":
         raise HTTPException(422, "Scoped permission grants are not supported")
     exists = await session.scalar(

@@ -124,7 +124,7 @@ def test_inventory_migration_downgrade_and_upgrade() -> None:
 async def test_inventory_movement_idempotency_and_owner_authorization() -> None:
     from alembic import command
     from httpx import ASGITransport, AsyncClient
-    from sqlalchemy import select, text
+    from sqlalchemy import delete, select, text
     from sqlalchemy.exc import DBAPIError
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
     from tests.test_migrations import _alembic_config
@@ -184,11 +184,9 @@ async def test_inventory_movement_idempotency_and_owner_authorization() -> None:
             await session.flush()
             variant = CatalogVariant(product_id=product.id, sku=f"INV-{suffix}", name="Variant")
             owner_grant = UserRole(user_id=owner.id, role_id=role.id, scope_type="global")
-            second_owner_grant = UserRole(
-                user_id=second_owner.id, role_id=role.id, scope_type="global"
-            )
-            session.add_all([variant, owner_grant, second_owner_grant])
+            session.add_all([variant, owner_grant])
             await session.commit()
+            owner_id, second_owner_id, role_id = owner.id, second_owner.id, role.id
             ids = (owner_party.id, company_party.id, location.id, variant.id, empty_location.id)
             session.add(
                 UserRole(
@@ -227,9 +225,23 @@ async def test_inventory_movement_idempotency_and_owner_authorization() -> None:
             repeated = await client.post(
                 "/api/v1/inventory/movements", json=body, headers=owner_headers
             )
+            async with factory.begin() as session:
+                await session.execute(
+                    delete(UserRole).where(
+                        UserRole.user_id == owner_id, UserRole.role_id == role_id
+                    )
+                )
+                session.add(UserRole(user_id=second_owner_id, role_id=role_id, scope_type="global"))
             replayed_by_other_actor = await client.post(
                 "/api/v1/inventory/movements", json=body, headers=second_owner_headers
             )
+            async with factory.begin() as session:
+                await session.execute(
+                    delete(UserRole).where(
+                        UserRole.user_id == second_owner_id, UserRole.role_id == role_id
+                    )
+                )
+                session.add(UserRole(user_id=owner_id, role_id=role_id, scope_type="global"))
             conflicting_retry = await client.post(
                 "/api/v1/inventory/movements",
                 json={**body, "quantity": "6"},

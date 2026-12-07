@@ -16,6 +16,7 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 
 TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL", "")
@@ -88,6 +89,73 @@ async def test_migration_creates_expected_tables() -> None:
     assert {"bom_templates", "bom_versions", "bom_components"} <= tables
     assert "production_orders" not in tables
     assert trigger == 1
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not TEST_DATABASE_URL, reason="TEST_DATABASE_URL is not configured")
+async def test_single_owner_migration_aborts_without_rewriting_legacy_assignments(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A legacy multi-owner database must be resolved manually before this migration."""
+    from alembic import command
+
+    base_url = make_url(TEST_DATABASE_URL)
+    database = f"owner_conflict_{uuid4().hex}"
+    admin_engine = create_async_engine(base_url)
+    async with admin_engine.connect() as connection:
+        await connection.execution_options(isolation_level="AUTOCOMMIT")
+        await connection.execute(text(f'CREATE DATABASE "{database}"'))
+    scoped_url = base_url.set(database=database)
+    scoped_dsn = scoped_url.render_as_string(hide_password=False)
+    monkeypatch.setenv("TEST_DATABASE_URL", scoped_dsn)
+    config = _alembic_config(scoped_dsn)
+    engine = create_async_engine(scoped_url)
+    try:
+        command.upgrade(config, "0026_pos_order_site")
+        owner_ids = [uuid4(), uuid4()]
+        role_id = uuid4()
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("INSERT INTO roles (id, name, is_system) " "VALUES (:id, 'owner', true)"),
+                {"id": role_id},
+            )
+            for user_id in owner_ids:
+                await connection.execute(
+                    text(
+                        "INSERT INTO users (id, email, password_hash, is_active) "
+                        "VALUES (:id, :email, 'test-hash', true)"
+                    ),
+                    {"id": user_id, "email": f"{user_id}@example.test"},
+                )
+                await connection.execute(
+                    text(
+                        "INSERT INTO user_roles (id, user_id, role_id, scope_type) "
+                        "VALUES (:id, :user_id, :role_id, 'global')"
+                    ),
+                    {"id": uuid4(), "user_id": user_id, "role_id": role_id},
+                )
+
+        with pytest.raises(RuntimeError, match="multiple users currently hold"):
+            command.upgrade(config, "head")
+
+        async with engine.connect() as connection:
+            revision = await connection.scalar(text("SELECT version_num FROM alembic_version"))
+            assignments = await connection.scalar(text("SELECT count(*) FROM user_roles"))
+        assert revision == "0026_pos_order_site"
+        assert assignments == 2
+    finally:
+        await engine.dispose()
+        async with admin_engine.connect() as connection:
+            await connection.execution_options(isolation_level="AUTOCOMMIT")
+            await connection.execute(
+                text(
+                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                    "WHERE datname = :database AND pid <> pg_backend_pid()"
+                ),
+                {"database": database},
+            )
+            await connection.execute(text(f'DROP DATABASE "{database}"'))
+        await admin_engine.dispose()
 
 
 @pytest.mark.integration

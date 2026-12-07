@@ -9,11 +9,35 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.config import Environment, Settings
+from app.db.test_database_guard import validate_test_database
 from app.main import create_app
 
 TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL", "")
+
+
+@pytest.fixture(autouse=True)
+async def isolate_reserved_role_assignments(request: pytest.FixtureRequest) -> None:
+    """Integration cases sharing the test DB each provision their own owner."""
+    if not TEST_DATABASE_URL or request.node.get_closest_marker("integration") is None:
+        return
+    validate_test_database(TEST_DATABASE_URL)
+    engine = create_async_engine(TEST_DATABASE_URL)
+    try:
+        async with engine.begin() as connection:
+            if await connection.scalar(text("SELECT to_regclass('public.user_roles')")) is not None:
+                await connection.execute(
+                    text(
+                        "DELETE FROM user_roles USING roles "
+                        "WHERE user_roles.role_id = roles.id "
+                        "AND roles.name IN ('owner', 'owner_dev')"
+                    )
+                )
+    finally:
+        await engine.dispose()
 
 
 @pytest.fixture(scope="session")

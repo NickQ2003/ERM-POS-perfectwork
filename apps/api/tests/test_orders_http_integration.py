@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import func, select, text
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -90,7 +90,10 @@ async def orders_http() -> AsyncIterator[tuple[AsyncClient, async_sessionmaker[A
 
 
 async def _owner_auth(
-    client: AsyncClient, factory: async_sessionmaker[AsyncSession]
+    client: AsyncClient,
+    factory: async_sessionmaker[AsyncSession],
+    *,
+    replace_owner: bool = False,
 ) -> tuple[dict[str, str], UUID]:
     """Create a global owner and return its bearer header and user id."""
 
@@ -104,6 +107,9 @@ async def _owner_auth(
             role = Role(name="owner", is_system=True)
             session.add(role)
             await session.flush()
+        elif replace_owner:
+            # Test a different actor without two simultaneous owner assignments.
+            await session.execute(delete(UserRole).where(UserRole.role_id == role.id))
         session.add(UserRole(user_id=user.id, role_id=role.id, scope_type="global"))
         await session.commit()
         owner_id = user.id
@@ -361,12 +367,6 @@ async def test_delete_order_line_authorization_replay_conflicts_and_last_line(
         )
         assert await session.scalar(text("SELECT count(*) FROM inventory_movements")) == 0
         assert await session.scalar(text("SELECT count(*) FROM cash_sessions")) == 0
-    other_auth, _ = await _owner_auth(client, factory)
-    same_key_other_actor = await client.delete(
-        f"/api/v1/orders/{order_id}/items/{item_ids[1]}",
-        headers={**other_auth, "Idempotency-Key": "delete-one"},
-    )
-    assert same_key_other_actor.status_code == 409
     same_key_other_op = await client.delete(
         f"/api/v1/orders/{order_id}/items/{item_ids[1]}",
         headers={**auth, "Idempotency-Key": "delete-one"},
@@ -377,6 +377,12 @@ async def test_delete_order_line_authorization_replay_conflicts_and_last_line(
         headers={**auth, "Idempotency-Key": "delete-last"},
     )
     assert last.status_code == 409
+    other_auth, _ = await _owner_auth(client, factory, replace_owner=True)
+    same_key_other_actor = await client.delete(
+        url,
+        headers={**other_auth, "Idempotency-Key": "delete-one"},
+    )
+    assert same_key_other_actor.status_code == 409
 
 
 async def test_concurrent_deletes_and_audit_failure_retry_are_transactional(
@@ -568,12 +574,6 @@ async def test_create_order_optional_customer_privacy_validation_and_idempotency
     assert after_state_change.json() == created.json()
     mismatch = await client.post(url, json=base, headers=headers)
     assert mismatch.status_code == 409
-    other_auth, _ = await _owner_auth(client, factory)
-    other_actor_retry = await client.post(
-        url, json=payload, headers={**other_auth, "Idempotency-Key": "customer-order"}
-    )
-    assert other_actor_retry.status_code == 409
-
     for invalid_customer_id in (str(uuid4()), deleted_customer_id):
         rejected = await client.post(
             url,
@@ -581,6 +581,11 @@ async def test_create_order_optional_customer_privacy_validation_and_idempotency
             headers={**auth, "Idempotency-Key": f"invalid-{invalid_customer_id}"},
         )
         assert rejected.status_code == 422, rejected.text
+    other_auth, _ = await _owner_auth(client, factory, replace_owner=True)
+    other_actor_retry = await client.post(
+        url, json=payload, headers={**other_auth, "Idempotency-Key": "customer-order"}
+    )
+    assert other_actor_retry.status_code == 409
 
     async with factory() as session:
         assert await session.scalar(select(func.count()).select_from(Order)) == 2

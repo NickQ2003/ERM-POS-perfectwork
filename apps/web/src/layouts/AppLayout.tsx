@@ -9,7 +9,7 @@ const groups = [
   { label: 'Comercial', paths: ['catalogo', 'clientes', 'pedidos-borrador'] },
   { label: 'Operaciones', paths: ['inventario', 'caja', 'bom', 'workflows'] },
   { label: 'Administración', paths: ['configuracion', 'usuarios-roles', 'sedes-pos'] },
-  { label: 'Acceso separado', paths: ['pos'] },
+  { label: 'Acceso rápido', paths: ['pos'] },
 ]
 
 const icons: Record<string, string> = {

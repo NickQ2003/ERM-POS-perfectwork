@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app.core.config import get_settings
 from app.db.models import Permission, Role, RolePermission, User, UserRole
@@ -25,6 +25,19 @@ async def seed_owner() -> None:
     try:
         factory = create_session_factory(engine)
         async with factory() as session, session.begin():
+            await session.execute(text("SELECT pg_advisory_xact_lock(731904221)"))
+            owner_email = await session.scalar(
+                select(User.email)
+                .join(UserRole, UserRole.user_id == User.id)
+                .join(Role, Role.id == UserRole.role_id)
+                .where(
+                    Role.name == "owner",
+                    UserRole.scope_type == "global",
+                    UserRole.scope_id.is_(None),
+                )
+            )
+            if owner_email is not None and owner_email != email:
+                raise SystemExit("A different global owner already exists")
             user = await session.scalar(select(User).where(User.email == email))
             is_new_user = user is None
             if user is None:

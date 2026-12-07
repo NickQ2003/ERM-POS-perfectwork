@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
 
 import { env } from '../config/env'
-import { AuthContext, useAuth } from './auth-context'
+import { AuthContext, AuthRequestError, useAuth } from './auth-context'
 
 type User = { id: string; email: string }
 
@@ -75,7 +75,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             : response.status === 422
               ? 'Revisa los campos e inténtalo nuevamente.'
               : `No se pudo completar la operación (${response.status}).`
-        throw new Error(message)
+        throw new AuthRequestError(message, response.status)
       }
       if (response.status === 204) return null as T
       const contentType = response.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase()

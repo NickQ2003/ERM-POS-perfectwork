@@ -1,6 +1,13 @@
 import { createContext, useContext } from 'react'
 
 type User = { id: string; email: string }
+
+export class AuthRequestError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message)
+  }
+}
+
 export type AuthContextValue = {
   user: User | null
   token: string | null

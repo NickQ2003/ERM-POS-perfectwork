@@ -8,7 +8,7 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -80,7 +80,6 @@ async def test_reservation_concurrency_replay_flag_and_atomic_rollback() -> None
                 [
                     variant,
                     UserRole(user_id=actor.id, role_id=role.id, scope_type="global"),
-                    UserRole(user_id=other.id, role_id=role.id, scope_type="global"),
                 ]
             )
             await session.flush()
@@ -92,6 +91,7 @@ async def test_reservation_concurrency_replay_flag_and_atomic_rollback() -> None
             )
             session.add(stock)
             ids = (owner_party.id, variant.id, location.id)
+            actor_id, other_id, role_id = actor.id, other.id, role.id
             await session.commit()
 
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -164,16 +164,7 @@ async def test_reservation_concurrency_replay_flag_and_atomic_rollback() -> None
                 },
                 headers=owner_headers,
             )
-            replay_other_actor = await client.post(
-                "/api/v1/inventory/reservations",
-                json={
-                    **base,
-                    "idempotency_key": reservation["idempotency_key"],
-                },
-                headers=other_headers,
-            )
             assert replay.status_code == 200 and replay.json()["id"] == reservation["id"]
-            assert replay_other_actor.status_code == 409
 
             # An issue racing an active reservation must preserve reserved stock.
             release_key = f"release-{suffix}"
@@ -241,11 +232,7 @@ async def test_reservation_concurrency_replay_flag_and_atomic_rollback() -> None
                 json={"idempotency_key": f"other-release-{suffix}"},
                 headers=owner_headers,
             )
-            other_actor = await client.post(
-                release_url, json={"idempotency_key": release_key}, headers=other_headers
-            )
             assert other_key.status_code == 409
-            assert other_actor.status_code == 409
 
             # Reservation listing is owner-only, requires the complete stock identity,
             # paginates deterministically, and returns an allowlisted safe projection.
@@ -414,6 +401,23 @@ async def test_reservation_concurrency_replay_flag_and_atomic_rollback() -> None
                 headers=owner_headers,
             )
             assert too_large.status_code == 409
+
+            async with factory.begin() as session:
+                await session.execute(
+                    delete(UserRole).where(
+                        UserRole.user_id == actor_id, UserRole.role_id == role_id
+                    )
+                )
+                session.add(UserRole(user_id=other_id, role_id=role_id, scope_type="global"))
+            replay_other_actor = await client.post(
+                "/api/v1/inventory/reservations",
+                json={**base, "idempotency_key": reservation["idempotency_key"]},
+                headers=other_headers,
+            )
+            other_actor = await client.post(
+                release_url, json={"idempotency_key": release_key}, headers=other_headers
+            )
+            assert replay_other_actor.status_code == other_actor.status_code == 409
 
         async with factory() as session:
             reservations = (

@@ -10,9 +10,8 @@ from httpx import AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.db.models import Company, OperationAuditEvent, Party, Role, User, UserRole
+from app.db.models import Company, OperationAuditEvent, Party
 from app.modules.catalog.models import CatalogProduct, CatalogVariant, ChannelProduct
-from app.modules.identity.security import hash_password
 from app.modules.orders.models import Order, OrderItem
 
 # Reuse the established integration fixture and authentication helper, which
@@ -77,39 +76,21 @@ async def test_order_conflict_does_not_prevent_original_request_replay(
         assert await session.scalar(select(func.count()).select_from(Order)) == 1
 
 
-async def test_concurrent_order_key_used_by_different_actors_has_one_winner(
+async def test_concurrent_order_retry_creates_only_one_draft(
     identity_http: tuple[AsyncClient, async_sessionmaker[AsyncSession]],
 ) -> None:
     client, factory = identity_http
-    first_auth = await _owner_auth(client, factory)
-    second_email = f"second-owner-{uuid4()}@example.test"
-    async with factory() as session:
-        owner_role = await session.scalar(select(Role).where(Role.name == "owner"))
-        assert owner_role is not None
-        second_user = User(
-            email=second_email, password_hash=hash_password("integration-test-password")
-        )
-        session.add(second_user)
-        await session.flush()
-        session.add(UserRole(user_id=second_user.id, role_id=owner_role.id, scope_type="global"))
-        await session.commit()
-    second_login = await client.post(
-        "/api/v1/auth/login",
-        json={"email": second_email, "password": "integration-test-password"},
-    )
-    assert second_login.status_code == 200
-    second_auth = {"Authorization": f"Bearer {second_login.json()['access_token']}"}
+    auth = await _owner_auth(client, factory)
     payload = await _order_payload(factory)
-    key = f"actor-race-{uuid4()}"
+    headers = {**auth, "Idempotency-Key": f"retry-race-{uuid4()}"}
 
-    responses = await asyncio.gather(
-        client.post("/api/v1/orders", headers={**first_auth, "Idempotency-Key": key}, json=payload),
-        client.post(
-            "/api/v1/orders", headers={**second_auth, "Idempotency-Key": key}, json=payload
-        ),
+    first, second = await asyncio.gather(
+        client.post("/api/v1/orders", headers=headers, json=payload),
+        client.post("/api/v1/orders", headers=headers, json=payload),
     )
 
-    assert sorted(response.status_code for response in responses) == [201, 409]
+    assert first.status_code == second.status_code == 201
+    assert first.json() == second.json()
     async with factory() as session:
         assert await session.scalar(select(func.count()).select_from(Order)) == 1
 

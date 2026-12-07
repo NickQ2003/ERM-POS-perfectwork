@@ -1,0 +1,43 @@
+.identity-permission-fieldset {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 1rem;
+}
+
+.identity-permission-fieldset > p {
+  margin: 0;
+}
+
+.identity-permission-fieldset fieldset {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  align-items: start;
+  gap: 0.75rem;
+}
+
+.identity-permission {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.identity-permission input {
+  min-height: auto !important;
+}
+
+.identity-permission small {
+  grid-column: 2;
+  font-weight: 400;
+}
+
+.identity-no-permissions {
+  grid-column: 1 / -1;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--nexus-line);
+}
+
+.identity-add-grant {
+  align-items: end;
+  margin-block: 1rem;
+}
