@@ -143,3 +143,27 @@ autorización de operación real ni sustituyen los bloqueos de negocio.
   Se repitieron los recorridos de catálogo, cambio de sede y apertura/cierre.
   La API confirmó que reintentar una edición devuelve el mismo resultado,
   que los datos obsoletos reciben `409` y que otra sede recibe `404`.
+
+## Administración de roles y permisos (2026-12-07)
+
+- El propietario crea primero el rol desde **Roles y permisos por servicio**.
+  El formulario muestra el nombre, la descripción y las acciones en español.
+  El alta de usuarios exige un rol y guarda ambas entidades en la misma
+  transacción. Las cuentas solo POS pueden usar un rol sin permisos de consola.
+- La base limita las identidades globales a un `owner` de negocio y un
+  `owner_dev` técnico opcional. La migración exige intervención si ya hay
+  duplicados; no elige una cuenta ni cambia asignaciones previas.
+  En PostgreSQL aislado se comprobaron los rechazos de una segunda asignación
+  para ambos roles.
+- El corte permite delegar las consultas de usuarios, roles y caja. Las
+  acciones de catálogo y de los otros servicios que siguen bajo guardas de
+  propietario se muestran como reservadas. Ampliar la delegación requiere
+  aplicar los permisos por endpoint y verificar su alcance.
+- En Chrome se creó un rol y luego un usuario con una sola sesión del
+  propietario. Una segunda sesión con el rol ficticio pudo consultar usuarios
+  y no vio el alta ni pudo consultar roles. El flujo se comprobó también a
+  390 px. La demo aislada conserva sus credenciales ficticias en
+  `rbac-demo.env`, excluido de Git.
+- Verificación del corte: 191 pruebas de API en PostgreSQL aislado y 117 de
+  frontend; formato, lint, tipado, compilación web y sintaxis Mermaid correctos.
+- [Plan, recorrido y diagramas Mermaid de consolas, casos de uso y datos](roles-y-consolas.md).
