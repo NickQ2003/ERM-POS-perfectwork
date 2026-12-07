@@ -102,6 +102,11 @@ def test_pos_order_router_exposes_create_list_detail_and_replace_items() -> None
         ("/pos/orders", ("POST",)),
         ("/pos/orders/{order_id}", ("GET",)),
         ("/pos/orders/{order_id}/items", ("PUT",)),
+        ("/pos/orders/{order_id}/stock-quote", ("GET",)),
+        ("/pos/orders/{order_id}/confirm-stock", ("POST",)),
+        ("/pos/orders/{order_id}/stock-sale", ("GET",)),
+        ("/pos/orders/{order_id}/payments", ("POST",)),
+        ("/pos/orders/{order_id}/deliver-stock", ("POST",)),
     }
 
 

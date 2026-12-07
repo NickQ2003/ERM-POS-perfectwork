@@ -373,8 +373,8 @@ async def release_reservation(
         .with_for_update()
     )
     assert row is not None
-    if row.status == "released":
-        raise HTTPException(409, "Reservation already released with a different idempotency key")
+    if row.status != "active":
+        raise HTTPException(409, "Reservation is no longer active")
     row.status = "released"
     row.release_idempotency_key = payload.idempotency_key
     row.released_by = actor.id

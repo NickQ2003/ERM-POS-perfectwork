@@ -91,7 +91,11 @@ export function PosCashPanel({ cash, onExpired }: { cash: PosCashAccess; onExpir
   return (
     <section className="access-session" aria-labelledby="pos-cash-title">
       <h2 id="pos-cash-title">Caja de esta sede</h2>
-      <p className="meta">Apertura y cierre declarativos. No registra pagos.</p>
+      <p className="meta">
+        {sessions?.some((item) => item.expected_cash_amount !== undefined)
+          ? 'El cierre compara el importe declarado con la apertura y los abonos de prueba.'
+          : 'Apertura y cierre declarativos.'}
+      </p>
       {message && <p role="status">{message}</p>}
       {error && <p role="alert">{error}</p>}
       {!sessions && !error && <p role="status">Consultando caja…</p>}
@@ -105,6 +109,12 @@ export function PosCashPanel({ cash, onExpired }: { cash: PosCashAccess; onExpir
           <p>
             <strong>{active ? 'Caja abierta' : 'Sin caja abierta'}</strong>
           </p>
+          {active?.expected_cash_amount !== undefined && (
+            <p>Efectivo esperado: {active.expected_cash_amount} COP</p>
+          )}
+          {!active && sessions[0]?.closing_difference != null && (
+            <p>Diferencia del último cierre: {sessions[0].closing_difference} COP</p>
+          )}
           <form className="access-form" onSubmit={(event) => void submit(event)}>
             <label>
               {active ? 'Importe declarado al cierre (COP)' : 'Importe declarado al abrir (COP)'}
@@ -127,6 +137,8 @@ export function PosCashPanel({ cash, onExpired }: { cash: PosCashAccess; onExpir
                         {item.closing_amount} COP
                       </>
                     )}
+                    {item.closing_difference != null &&
+                      ` · Diferencia de cierre: ${item.closing_difference} COP`}
                   </li>
                 ))}
               </ul>

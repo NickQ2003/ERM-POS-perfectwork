@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Literal
@@ -19,6 +20,7 @@ from app.core.config import Environment
 from app.db.models import Company, IdempotencyKey, Location, Party, Role, User, UserRole
 from app.db.session import get_session
 from app.modules.audit import record_operation
+from app.modules.cash.pos_models import PosCashSession
 from app.modules.catalog.locks import lock_catalog_rows
 from app.modules.catalog.models import (
     CatalogProduct,
@@ -26,6 +28,7 @@ from app.modules.catalog.models import (
     ChannelPrice,
     ChannelProduct,
 )
+from app.modules.catalog.prices import current_cop_price_conditions
 from app.modules.customers.models import Customer
 from app.modules.identity.router import current_user
 from app.modules.inventory.models import (
@@ -36,6 +39,7 @@ from app.modules.inventory.models import (
 )
 from app.modules.inventory.schemas import ReservationView
 from app.modules.orders.models import Order, OrderItem
+from app.modules.pos.inventory_models import PosSiteStockScope
 
 router = APIRouter(prefix="/orders", tags=["orders"])
 
@@ -111,6 +115,25 @@ class StockConfirmationInput(BaseModel):
     allocations: list[StockAllocation] = Field(min_length=1, max_length=100)
 
 
+class StockQuoteItem(BaseModel):
+    model_config = {"extra": "forbid"}
+    item_id: UUID
+    quantity: Decimal = Field(gt=0, max_digits=18, decimal_places=6)
+    unit_price: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+
+
+class StockQuote(BaseModel):
+    model_config = {"extra": "forbid"}
+    items: list[StockQuoteItem] = Field(min_length=1, max_length=100)
+
+
+@dataclass(frozen=True)
+class PosStockConfirmation:
+    site_id: UUID
+    company_id: UUID
+    quote: StockQuote
+
+
 class ConfirmedOrderView(OrderView):
     confirmed_at: datetime
     prices: list[dict[str, object]]
@@ -121,6 +144,8 @@ def _exact_cop_total(unit_price: Decimal, quantity: Decimal) -> Decimal:
     quantized = total.quantize(Decimal("0.01"))
     if total != quantized:
         raise HTTPException(422, "COP total must be an exact number of centavos")
+    if quantized >= Decimal("1e16"):
+        raise HTTPException(422, "COP line total exceeds the supported amount")
     return quantized
 
 
@@ -164,13 +189,48 @@ async def confirm_stock(
     settings = request.app.state.settings
     if settings.environment != Environment.test or not settings.test_stock_confirmation_enabled:
         raise HTTPException(503, "Stock confirmation is temporarily unavailable")
-    # Isolated test environments may exercise the implementation; all other
-    # environments remain fail-closed until the flow is explicitly approved.
+    return await confirm_stock_order(
+        session,
+        order_id,
+        actor.id,
+        idempotency_key,
+        payload,
+        reservations_enabled=settings.inventory_reservations_enabled,
+    )
+
+
+async def confirm_stock_order(
+    session: AsyncSession,
+    order_id: UUID,
+    actor_id: UUID,
+    idempotency_key: str,
+    payload: StockConfirmationInput | PosStockConfirmation,
+    *,
+    reservations_enabled: bool,
+) -> ConfirmedOrderView:
+    """Validate and reserve an order in one transaction for either entry point."""
+    pos_context = payload if isinstance(payload, PosStockConfirmation) else None
+    order_query = select(Order).where(Order.id == order_id)
+    if pos_context is not None:
+        order_query = order_query.where(
+            Order.site_id == pos_context.site_id,
+            Order.company_id == pos_context.company_id,
+            Order.channel == "pos",
+        )
+        if await session.scalar(order_query.with_only_columns(Order.id)) is None:
+            raise HTTPException(404, "Order not found")
     canonical = json.dumps(
         {
-            "actor_id": str(actor.id),
+            "actor_id": str(actor_id),
             "order_id": str(order_id),
-            "payload": payload.model_dump(mode="json"),
+            "payload": (
+                payload.model_dump(mode="json")
+                if isinstance(payload, StockConfirmationInput)
+                else {
+                    "site_id": str(payload.site_id),
+                    "quote": payload.quote.model_dump(mode="json"),
+                }
+            ),
         },
         sort_keys=True,
         separators=(",", ":"),
@@ -196,7 +256,7 @@ async def confirm_stock(
     if key.response_body is not None:
         return ConfirmedOrderView.model_validate(key.response_body)
 
-    order = await session.scalar(select(Order).where(Order.id == order_id).with_for_update())
+    order = await session.scalar(order_query.with_for_update())
     if order is None:
         raise HTTPException(404, "Order not found")
     if order.status != "draft":
@@ -211,15 +271,45 @@ async def confirm_stock(
             )
         ).all()
     )
-    allocations = {allocation.item_id: allocation for allocation in payload.allocations}
-    if len(allocations) != len(payload.allocations) or set(allocations) != {
-        item.id for item in items
-    }:
-        raise HTTPException(422, "Provide exactly one allocation for every order item")
-    if not request.app.state.settings.inventory_reservations_enabled:
+    if not reservations_enabled:
         raise HTTPException(503, "Inventory reservations are disabled")
-    if len(items) > 100:
-        raise HTTPException(422, "Orders with more than 100 items cannot be confirmed")
+    if not 1 <= len(items) <= 100:
+        raise HTTPException(422, "Orders must contain between 1 and 100 stock items")
+    quoted = {}
+    if isinstance(payload, StockConfirmationInput):
+        allocations = {allocation.item_id: allocation for allocation in payload.allocations}
+        if len(allocations) != len(payload.allocations) or set(allocations) != {
+            item.id for item in items
+        }:
+            raise HTTPException(422, "Provide exactly one allocation for every order item")
+    else:
+        quoted = {line.item_id: line for line in payload.quote.items}
+        if len(quoted) != len(payload.quote.items) or {
+            line.item_id: line.quantity for line in quoted.values()
+        } != {item.id: item.quantity for item in items}:
+            raise HTTPException(409, "Draft items changed since the quote")
+        cash_session = await session.scalar(
+            select(PosCashSession.id)
+            .where(PosCashSession.site_id == payload.site_id, PosCashSession.status == "open")
+            .with_for_update()
+        )
+        if cash_session is None:
+            raise HTTPException(409, "An open POS cash session is required")
+        stock_scope = await session.scalar(
+            select(PosSiteStockScope)
+            .where(PosSiteStockScope.site_id == payload.site_id)
+            .with_for_update()
+        )
+        if stock_scope is None:
+            raise HTTPException(409, "POS site stock scope is not configured")
+        allocations = {
+            item.id: StockAllocation(
+                item_id=item.id,
+                owner_party_id=stock_scope.owner_party_id,
+                location_id=stock_scope.location_id,
+            )
+            for item in items
+        }
 
     now = datetime.now(UTC)
     prices: list[dict[str, object]] = []
@@ -295,11 +385,7 @@ async def confirm_stock(
                     select(ChannelPrice)
                     .where(
                         ChannelPrice.variant_id == item.variant_id,
-                        ChannelPrice.company_id == order.company_id,
-                        ChannelPrice.channel == order.channel,
-                        ChannelPrice.currency == "COP",
-                        ChannelPrice.valid_from <= now,
-                        (ChannelPrice.valid_to.is_(None) | (ChannelPrice.valid_to > now)),
+                        *current_cop_price_conditions(order.company_id, order.channel, now),
                     )
                     .order_by(ChannelPrice.id)
                     .with_for_update()
@@ -308,6 +394,9 @@ async def confirm_stock(
         )
         if len(matches) != 1 or matches[0].amount <= 0:
             raise HTTPException(409, "Exactly one positive COP price must be active")
+        expected = quoted.get(item.id)
+        if expected is not None and expected.unit_price != matches[0].amount:
+            raise HTTPException(409, "Unit price changed since the quote")
         allocation = allocations[item.id]
         party = await session.get(Party, allocation.owner_party_id)
         if party is None or party.party_type != "natural_person":
@@ -372,15 +461,16 @@ async def confirm_stock(
             reason="Experimental stock order confirmation",
             idempotency_key=reservation_key,
             request_fingerprint=hashlib.sha256(reservation_key.encode()).hexdigest(),
-            created_by=actor.id,
+            created_by=actor_id,
         )
         session.add(reservation)
         await session.flush()
+        item.stock_reservation_id = reservation.id
         session.add(
             InventoryReservationOperation(
                 scope="reserve",
                 idempotency_key=reservation_key,
-                actor_id=actor.id,
+                actor_id=actor_id,
                 request_fingerprint=reservation.request_fingerprint,
                 reservation_id=reservation.id,
                 response_body=ReservationView.model_validate(
@@ -390,7 +480,7 @@ async def confirm_stock(
         )
         session.add(
             InventoryReservationEvent(
-                reservation_id=reservation.id, action="reserved", actor_id=actor.id
+                reservation_id=reservation.id, action="reserved", actor_id=actor_id
             )
         )
         prices.append(
@@ -408,7 +498,7 @@ async def confirm_stock(
     await record_operation(
         session,
         action="order.stock_confirmed",
-        actor_id=actor.id,
+        actor_id=actor_id,
         resource_type="order",
         resource_id=order.id,
         company_id=order.company_id,

@@ -20,6 +20,7 @@ from app.db.session import get_session
 from app.modules.audit import record_operation
 from app.modules.cash.idempotency import CashIdempotencyRecord, claim_key
 from app.modules.cash.pos_models import PosCashSession
+from app.modules.orders.models import OrderPayment
 from app.modules.pos.router import current_pos
 
 router = APIRouter(prefix="/pos/cash/sessions", tags=["pos cash"])
@@ -73,15 +74,35 @@ async def current_cash(
     total = await session.scalar(
         select(func.count()).select_from(PosCashSession).where(*conditions)
     )
-    records = await session.scalars(
-        select(PosCashSession)
-        .where(*conditions)
-        .order_by(PosCashSession.opened_at.desc(), PosCashSession.id.desc())
-        .limit(limit)
-        .offset(offset)
-    )
+    records = (
+        await session.scalars(
+            select(PosCashSession)
+            .where(*conditions)
+            .order_by(PosCashSession.opened_at.desc(), PosCashSession.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+    ).all()
+    items = [_view(record) for record in records]
+    if request.app.state.settings.pos_stock_checkout_enabled and records:
+        amounts = await session.execute(
+            select(OrderPayment.cash_session_id, func.sum(OrderPayment.amount))
+            .where(OrderPayment.cash_session_id.in_([record.id for record in records]))
+            .group_by(OrderPayment.cash_session_id)
+        )
+        payments = dict(amounts.tuples())
+        for record, item in zip(records, items, strict=True):
+            sales = payments.get(record.id, Decimal("0.00"))
+            expected = record.opening_amount + sales
+            item["sales_cash_amount"] = format(sales, "f")
+            item["expected_cash_amount"] = format(expected, "f")
+            item["closing_difference"] = (
+                format(record.closing_amount - expected, "f")
+                if record.closing_amount is not None
+                else None
+            )
     return {
-        "items": [_view(record) for record in records],
+        "items": items,
         "total": total or 0,
         "limit": limit,
         "offset": offset,

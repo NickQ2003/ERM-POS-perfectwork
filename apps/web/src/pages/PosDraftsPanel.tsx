@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { PosStockSales, type PosStockSale } from './PosStockSales'
 import './PosDraftsPanel.css'
 
 export type PosCatalogItem = {
@@ -8,6 +9,7 @@ export type PosCatalogItem = {
   variant_id: string
   sku: string
   variant_name: string
+  unit_price?: string | null
   stock: { physical: string; reserved: string; available: string }
 }
 
@@ -15,9 +17,16 @@ export type PosCatalogPage = {
   items: PosCatalogItem[]
   limit: number
   offset: number
+  stock_checkout_enabled?: boolean
 }
 
 export type PosDraftLine = { variant_id: string; quantity: string }
+export type PosQuoteInput = { item_id: string; quantity: string; unit_price: string }
+export type PosStockQuote = {
+  items: (PosQuoteInput & { sku: string; name: string; total: string })[]
+  currency: string
+  total: string
+}
 
 export type PosDraftItem = { id: string; variant_id: string; quantity: string }
 
@@ -32,6 +41,12 @@ export type PosDraftsAccess = {
   catalog: (offset: number, signal: AbortSignal) => Promise<PosCatalogPage>
   list: (signal: AbortSignal) => Promise<PosDraft[]>
   create: (items: PosDraftLine[], key: string) => Promise<PosDraft>
+  quoteStock?: (id: string, signal: AbortSignal) => Promise<PosStockQuote>
+  confirmStock?: (id: string, items: PosQuoteInput[], key: string) => Promise<PosDraft>
+  listConfirmed?: (signal: AbortSignal) => Promise<PosDraft[]>
+  readSale?: (id: string, signal: AbortSignal) => Promise<PosStockSale>
+  payment?: (id: string, amount: string, key: string) => Promise<PosStockSale>
+  deliver?: (id: string, key: string) => Promise<PosStockSale>
   update?: (
     id: string,
     items: PosDraftLine[],
@@ -89,6 +104,14 @@ export function PosDraftsPanel({ access, onExpired }: PosDraftsPanelProps) {
   const catalogController = useRef<AbortController | null>(null)
   const draftsController = useRef<AbortController | null>(null)
   const createController = useRef<AbortController | null>(null)
+  const [checkout, setCheckout] = useState<{ orderId: string; quote: PosStockQuote; key: string }>()
+  const [checkoutBusy, setCheckoutBusy] = useState(false)
+  const [checkoutError, setCheckoutError] = useState('')
+  const [checkoutMessage, setCheckoutMessage] = useState('')
+  const [recentOrderId, setRecentOrderId] = useState<string>()
+  const checkoutController = useRef<AbortController | null>(null)
+  const checkoutHeading = useRef<HTMLHeadingElement>(null)
+  const demoCheckout = Boolean(catalogPage?.stock_checkout_enabled && access.confirmStock)
 
   const loadCatalog = useCallback(
     async (offset: number, signal: AbortSignal) => {
@@ -166,8 +189,65 @@ export function PosDraftsPanel({ access, onExpired }: PosDraftsPanelProps) {
       catalogController.current?.abort()
       draftsController.current?.abort()
       createController.current?.abort()
+      checkoutController.current?.abort()
     }
   }, [startCatalog, startDrafts])
+
+  useEffect(() => {
+    if (checkout) checkoutHeading.current?.focus()
+  }, [checkout])
+
+  async function review(orderId: string) {
+    if (!access.quoteStock || checkoutController.current || createInFlight.current) return
+    const controller = new AbortController()
+    checkoutController.current = controller
+    setCheckoutBusy(true)
+    setCheckout(undefined)
+    setCheckoutError('')
+    setCheckoutMessage('')
+    try {
+      const quote = await access.quoteStock(orderId, controller.signal)
+      if (!controller.signal.aborted) setCheckout({ orderId, quote, key: crypto.randomUUID() })
+    } catch (reason) {
+      if (controller.signal.aborted) return
+      if (errorStatus(reason) === 401) onExpired()
+      setCheckoutError(errorMessage(reason))
+    } finally {
+      checkoutController.current = null
+      if (!controller.signal.aborted) setCheckoutBusy(false)
+    }
+  }
+
+  async function confirm() {
+    if (!checkout || !access.confirmStock || checkoutController.current) return
+    const controller = new AbortController()
+    checkoutController.current = controller
+    setCheckoutBusy(true)
+    setCheckoutError('')
+    try {
+      const { orderId, quote, key } = checkout
+      const items = quote.items.map(({ item_id, quantity, unit_price }) => ({
+        item_id,
+        quantity,
+        unit_price,
+      }))
+      await access.confirmStock(orderId, items, key)
+      if (controller.signal.aborted) return
+      setCheckout(undefined)
+      setRecentOrderId(orderId)
+      setCheckoutMessage(`Pedido ${orderId} confirmado: existencias reservadas.`)
+      startCatalog(catalogOffset)
+      startDrafts()
+    } catch (reason) {
+      if (controller.signal.aborted) return
+      if (errorStatus(reason) === 401) onExpired()
+      setCheckoutError(errorMessage(reason))
+      if (errorStatus(reason) === 409 || errorStatus(reason) === 422) setCheckout(undefined)
+    } finally {
+      checkoutController.current = null
+      if (!controller.signal.aborted) setCheckoutBusy(false)
+    }
+  }
 
   function addLine(item: PosCatalogItem) {
     setLines((current) =>
@@ -283,7 +363,11 @@ export function PosDraftsPanel({ access, onExpired }: PosDraftsPanelProps) {
       <header className="pos-drafts__heading">
         <p className="pos-drafts__eyebrow">Punto de venta</p>
         <h2>Borradores</h2>
-        <p>Consulta disponibilidad de esta sede y prepara pedidos sin confirmar ventas.</p>
+        <p>
+          {demoCheckout
+            ? 'Demo de stock: revisa el importe y reserva existencias con una caja abierta.'
+            : 'Consulta disponibilidad de esta sede y prepara pedidos sin confirmar ventas.'}
+        </p>
       </header>
 
       <section className="pos-drafts__panel" aria-labelledby="pos-catalog-heading">
@@ -342,6 +426,13 @@ export function PosDraftsPanel({ access, onExpired }: PosDraftsPanelProps) {
                     <span>
                       {item.sku} · {item.variant_name}
                     </span>
+                    {item.unit_price !== undefined && (
+                      <span>
+                        {item.unit_price
+                          ? `${item.unit_price} COP por unidad`
+                          : 'Sin precio vigente'}
+                      </span>
+                    )}
                   </div>
                   <dl className="pos-drafts__stock">
                     <div>
@@ -536,10 +627,20 @@ export function PosDraftsPanel({ access, onExpired }: PosDraftsPanelProps) {
                   <button
                     type="button"
                     aria-label={`Editar borrador ${order.id}`}
-                    disabled={creating}
+                    disabled={creating || checkoutBusy || checkout?.orderId === order.id}
                     onClick={() => beginEdit(order)}
                   >
                     Editar
+                  </button>
+                )}
+                {demoCheckout && (
+                  <button
+                    type="button"
+                    aria-label={`Revisar confirmación ${order.id}`}
+                    disabled={creating || checkoutBusy || editingId === order.id || !!checkout}
+                    onClick={() => void review(order.id)}
+                  >
+                    Revisar confirmación
                   </button>
                 )}
               </li>
@@ -549,6 +650,62 @@ export function PosDraftsPanel({ access, onExpired }: PosDraftsPanelProps) {
           <p role="status">No hay borradores registrados para esta sede.</p>
         )}
       </section>
+      {(checkout || checkoutError || checkoutMessage) && (
+        <section className="pos-drafts__panel" aria-labelledby="pos-stock-checkout-heading">
+          <h3 id="pos-stock-checkout-heading" ref={checkoutHeading} tabIndex={-1}>
+            Confirmar pedido de stock
+          </h3>
+          {checkoutError && <p role="alert">{checkoutError}</p>}
+          {checkoutMessage && <p role="status">{checkoutMessage}</p>}
+          {checkout && (
+            <>
+              <p>La confirmación reserva los artículos. Todavía no registra un cobro.</p>
+              <ul>
+                {checkout.quote.items.map((line) => (
+                  <li key={line.item_id}>
+                    {line.sku} · {line.name}: {line.quantity} × {line.unit_price}{' '}
+                    {checkout.quote.currency}
+                  </li>
+                ))}
+              </ul>
+              <p>
+                <strong>
+                  Total: {checkout.quote.total} {checkout.quote.currency}
+                </strong>
+              </p>
+              <div className="pos-drafts__actions">
+                <button
+                  type="button"
+                  disabled={checkoutBusy}
+                  onClick={() => {
+                    setCheckout(undefined)
+                    setCheckoutError('')
+                  }}
+                >
+                  Volver al borrador
+                </button>
+                <button
+                  type="button"
+                  className="pos-drafts__primary"
+                  disabled={checkoutBusy}
+                  onClick={() => void confirm()}
+                >
+                  {checkoutBusy ? 'Confirmando…' : 'Confirmar y reservar'}
+                </button>
+              </div>
+            </>
+          )}
+        </section>
+      )}
+      {demoCheckout && access.listConfirmed && (
+        <PosStockSales
+          key={recentOrderId}
+          access={access}
+          recentOrderId={recentOrderId}
+          onExpired={onExpired}
+          onDelivered={() => startCatalog(catalogOffset)}
+        />
+      )}
       <p className="pos-drafts__note" role="note">
         La disponibilidad es informativa. Crear un borrador no reserva existencias ni registra una
         venta.

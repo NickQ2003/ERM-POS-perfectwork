@@ -37,6 +37,7 @@ class Order(UUIDPrimaryKeyMixin, Base):
         DateTime(timezone=True), nullable=False, server_default=text("now()")
     )
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class OrderItem(UUIDPrimaryKeyMixin, Base):
@@ -60,3 +61,19 @@ class OrderItem(UUIDPrimaryKeyMixin, Base):
     quantity: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False)
     unit_price_snapshot: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     total_snapshot: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    stock_reservation_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("inventory_reservations.id", ondelete="RESTRICT"), unique=True
+    )
+
+
+class OrderPayment(UUIDPrimaryKeyMixin, Base):
+    __tablename__ = "order_payments"
+    __table_args__ = (CheckConstraint("amount > 0", name="positive_amount"),)
+
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("orders.id"), index=True)
+    cash_session_id: Mapped[UUID] = mapped_column(ForeignKey("pos_cash_sessions.id"), index=True)
+    created_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    amount: Mapped[Decimal] = mapped_column(Numeric(18, 2))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()")
+    )

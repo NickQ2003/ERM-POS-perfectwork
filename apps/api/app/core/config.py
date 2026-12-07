@@ -71,6 +71,17 @@ class Settings(BaseSettings):
     pos_inventory_enabled: bool = False
     pos_orders_enabled: bool = False
 
+    @property
+    def pos_stock_checkout_enabled(self) -> bool:
+        return (
+            self.environment == Environment.test
+            and self.test_stock_confirmation_enabled
+            and self.pos_cash_enabled
+            and self.pos_inventory_enabled
+            and self.pos_orders_enabled
+            and self.inventory_reservations_enabled
+        )
+
     # --- Login abuse protection ----------------------------------------------
     login_rate_limit_window_seconds: int = Field(default=900, ge=1, le=86400)
     login_rate_limit_account_attempts: int = Field(default=10, ge=1, le=10000)

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from decimal import Decimal
+from typing import cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -13,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import Location, Party, PosAssignment, PosSession, PosSite, User
 from app.db.session import get_session
 from app.modules.catalog.models import CatalogProduct, CatalogVariant, ChannelProduct
+from app.modules.catalog.prices import current_cop_price_by_variant
 from app.modules.identity.router import _require_global_owner, current_user
 from app.modules.inventory.models import InventoryBalance, InventoryReservation
 from app.modules.pos.inventory_models import PosSiteStockScope
@@ -119,12 +122,14 @@ async def read_pos_catalog(
         .group_by(InventoryReservation.variant_id)
         .subquery()
     )
+    prices = current_cop_price_by_variant(cast(UUID, site.company_id), "pos", datetime.now(UTC))
     rows = await session.execute(
         select(
             CatalogVariant,
             CatalogProduct,
             func.coalesce(InventoryBalance.quantity, Decimal("0")).label("physical"),
             func.coalesce(reserved_by_variant.c.reserved, Decimal("0")).label("reserved"),
+            prices.c.amount,
         )
         .join(CatalogProduct, CatalogProduct.id == CatalogVariant.product_id)
         .join(ChannelProduct, ChannelProduct.variant_id == CatalogVariant.id)
@@ -138,6 +143,7 @@ async def read_pos_catalog(
             reserved_by_variant,
             reserved_by_variant.c.variant_id == CatalogVariant.id,
         )
+        .outerjoin(prices, prices.c.variant_id == CatalogVariant.id)
         .where(
             ChannelProduct.company_id == site.company_id,
             ChannelProduct.channel == "pos",
@@ -152,7 +158,7 @@ async def read_pos_catalog(
         .offset(offset)
     )
     items: list[dict[str, object]] = []
-    for variant, product, physical, reserved in rows:
+    for variant, product, physical, reserved, amount in rows:
         items.append(
             {
                 "product_id": str(product.id),
@@ -160,6 +166,7 @@ async def read_pos_catalog(
                 "variant_id": str(variant.id),
                 "sku": variant.sku,
                 "variant_name": variant.name,
+                "unit_price": str(amount) if amount is not None else None,
                 "stock": {
                     "physical": str(physical),
                     "reserved": str(reserved),
@@ -167,4 +174,9 @@ async def read_pos_catalog(
                 },
             }
         )
-    return {"items": items, "limit": limit, "offset": offset}
+    return {
+        "items": items,
+        "limit": limit,
+        "offset": offset,
+        "stock_checkout_enabled": request.app.state.settings.pos_stock_checkout_enabled,
+    }

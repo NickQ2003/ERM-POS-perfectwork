@@ -52,6 +52,75 @@ function setup(overrides: Partial<PosDraftsAccess> = {}) {
 }
 
 describe('PosDraftsPanel', () => {
+  it('muestra el total cotizado antes de reservar y conserva la clave si falla la red', async () => {
+    const user = userEvent.setup()
+    const quoted = { item_id: 'line-1', quantity: '1.25', unit_price: '1000.00' }
+    const confirmStock = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Conexión interrumpida.'))
+      .mockResolvedValueOnce({ ...draft, status: 'confirmed' })
+    setup({
+      catalog: async () => ({ ...catalog, stock_checkout_enabled: true }),
+      list: async () => [draft],
+      quoteStock: async () => ({
+        items: [{ ...quoted, sku: 'CAM-S', name: 'Pequeña', total: '1250.00' }],
+        currency: 'COP',
+        total: '1250.00',
+      }),
+      confirmStock,
+    })
+
+    await user.click(await screen.findByRole('button', { name: 'Revisar confirmación draft-1' }))
+    expect(await screen.findByText(/total:.*1250.00 COP/i)).toBeVisible()
+    expect(confirmStock).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Confirmar y reservar' }))
+    expect(await screen.findByText('Conexión interrumpida.')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Confirmar y reservar' }))
+    expect(await screen.findByText(/existencias reservadas/i)).toBeVisible()
+    expect(confirmStock).toHaveBeenNthCalledWith(
+      2,
+      draft.id,
+      [quoted],
+      confirmStock.mock.calls[0][2],
+    )
+  })
+
+  it('vuelve a abrir un confirmado y habilita entrega solo cuando se paga el saldo', async () => {
+    const user = userEvent.setup()
+    const sale = {
+      id: draft.id,
+      total: '1250.00',
+      paid: '0.00',
+      balance: '1250.00',
+      delivered_at: null,
+      payments: [],
+    }
+    const payment = vi.fn(async () => ({ ...sale, paid: '1250.00', balance: '0.00' }))
+    setup({
+      catalog: async () => ({ ...catalog, stock_checkout_enabled: true }),
+      confirmStock: async () => draft,
+      listConfirmed: async () => [{ ...draft, status: 'confirmed' }],
+      readSale: async () => sale,
+      payment,
+      deliver: async () => ({
+        ...sale,
+        paid: '1250.00',
+        balance: '0.00',
+        delivered_at: '2026-01-02T12:00:00Z',
+      }),
+    })
+
+    await user.click(await screen.findByRole('button', { name: 'Abrir pedido confirmado draft-1' }))
+    expect(await screen.findByRole('button', { name: 'Registrar entrega' })).toBeDisabled()
+    await user.type(screen.getByLabelText('Abono en efectivo (COP)'), '1250')
+    await user.click(screen.getByRole('button', { name: 'Registrar abono' }))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Registrar entrega' })).toBeEnabled(),
+    )
+    await user.click(screen.getByRole('button', { name: 'Registrar entrega' }))
+    expect(await screen.findByText('Entregado', { exact: true })).toBeVisible()
+  })
+
   it('guarda un borrador con su estado anterior para detectar ediciones concurrentes', async () => {
     const user = userEvent.setup()
     const update = vi.fn(async () => draft)

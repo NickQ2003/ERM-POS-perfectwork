@@ -7,6 +7,9 @@ export type PosCashSession = {
   closing_amount: string | null
   opened_at: string
   closed_at: string | null
+  sales_cash_amount?: string
+  expected_cash_amount?: string
+  closing_difference?: string | null
 }
 
 export type PosCashAccess = {

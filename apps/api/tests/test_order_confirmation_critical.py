@@ -59,6 +59,9 @@ async def confirmation_http(
             database_url=database_url,
             login_rate_limit_secret="integration-test-rate-limit-secret-32-bytes",
             test_stock_confirmation_enabled=bool(getattr(request, "param", False)),
+            pos_orders_enabled=True,
+            pos_inventory_enabled=True,
+            pos_cash_enabled=True,
         )
     )
     app.state.engine, app.state.session_factory = engine, factory
@@ -210,6 +213,132 @@ def _payload(item_ids: list[str], owner_id: str, location_id: str) -> dict[str, 
             for item in item_ids
         ]
     }
+
+
+@pytest.mark.parametrize("confirmation_http", [True], indirect=True)
+async def test_pos_stock_checkout_reuses_order_and_reserves_once(confirmation_http) -> None:
+    from app.db.models import PosAssignment, PosSite, User
+    from app.modules.identity.security import hash_password
+    from app.modules.inventory.models import InventoryBalance, InventoryReservation
+    from app.modules.pos.inventory_models import PosSiteStockScope
+
+    client, factory = confirmation_http
+    owner_auth, actor_id = await _owner(client, factory)
+    company_id, owner_id, location_id, variants = await _catalog(factory, actor_id)
+    email = f"cashier-{uuid4()}@example.test"
+    async with factory.begin() as session:
+        operator = User(email=email, password_hash=hash_password(PASSWORD))
+        local = PosSite(company_id=UUID(company_id), name="Local")
+        other = PosSite(company_id=UUID(company_id), name="Otra sede")
+        session.add_all([operator, local, other])
+        await session.flush()
+        sites = (str(local.id), str(other.id))
+        for site in (local, other):
+            session.add(PosAssignment(user_id=operator.id, site_id=site.id, profile="cajero"))
+            session.add(
+                PosSiteStockScope(
+                    site_id=site.id, owner_party_id=UUID(owner_id), location_id=UUID(location_id)
+                )
+            )
+
+    async def pos_auth(site_id: str) -> dict[str, str]:
+        login = await client.post(
+            "/api/v1/pos/auth/login",
+            json={"site_id": site_id, "email": email, "password": PASSWORD},
+        )
+        assert login.status_code == 200, login.text
+        return {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    auth, other_auth = [await pos_auth(site_id) for site_id in sites]
+    catalog = await client.get("/api/v1/pos/inventory/catalog", headers=auth)
+    assert catalog.status_code == 200, catalog.text
+    draft = await client.post(
+        "/api/v1/pos/orders",
+        json={"items": [{"variant_id": variants[0], "quantity": "2"}]},
+        headers={**auth, "Idempotency-Key": "pos-checkout-draft"},
+    )
+    assert draft.status_code == 201, draft.text
+    order = draft.json()
+    url = f"/api/v1/pos/orders/{order['id']}/confirm-stock"
+    line = {"item_id": order["items"][0]["id"], "quantity": "2", "unit_price": "5.25"}
+    payload = {"items": [line]}
+    key = {"Idempotency-Key": "pos-checkout"}
+    assert (await client.post(url, json=payload, headers={**auth, **key})).status_code == 409
+    assert (await client.post(url, json=payload, headers={**other_auth, **key})).status_code == 404
+    assert (await client.post(url, json=payload, headers={**owner_auth, **key})).status_code == 401
+    opened = await client.post(
+        "/api/v1/pos/cash/sessions",
+        json={"opening_amount": "10.00"},
+        headers={**auth, "Idempotency-Key": "cash-for-checkout"},
+    )
+    assert opened.status_code == 201, opened.text
+    for outdated in ({**line, "unit_price": "4.25"}, {**line, "quantity": "1"}):
+        assert (
+            await client.post(url, json={"items": [outdated]}, headers={**auth, **key})
+        ).status_code == 409
+    assert catalog.json()["items"][0]["unit_price"] == "5.25"
+    confirmed = await client.post(url, json=payload, headers={**auth, **key})
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["prices"][0]["total"] == "10.50"
+    replay = await client.post(url, json=payload, headers={**auth, **key})
+    assert replay.json() == confirmed.json()
+    assert (
+        await client.post(url, json=payload, headers={**auth, "Idempotency-Key": "repeat-new"})
+    ).status_code == 409
+    shared = await client.get("/api/v1/pos/inventory/catalog", headers=other_auth)
+    assert shared.json()["items"][0]["stock"]["available"] == "8.000000"
+    async with factory() as session:
+        assert await session.scalar(select(func.count()).select_from(InventoryReservation)) == 1
+        assert await session.scalar(select(InventoryBalance.quantity)) == Decimal("10")
+
+    order_path = f"/api/v1/pos/orders/{order['id']}"
+    assert (await client.get(f"{order_path}/stock-sale", headers=other_auth)).status_code == 404
+    assert (
+        await client.post(
+            f"{order_path}/deliver-stock", headers={**auth, "Idempotency-Key": "deliver"}
+        )
+    ).status_code == 409
+    for amount, balance in (("4.00", "6.50"), ("6.50", "0.00")):
+        headers = {**auth, "Idempotency-Key": f"payment-{amount}"}
+        payment = await client.post(
+            f"{order_path}/payments", json={"amount": amount}, headers=headers
+        )
+        assert payment.status_code == 201, payment.text
+        assert payment.json()["balance"] == balance
+        replay = await client.post(
+            f"{order_path}/payments", json={"amount": amount}, headers=headers
+        )
+        assert replay.status_code == 201 and replay.json() == payment.json()
+    delivered = await client.post(
+        f"{order_path}/deliver-stock", headers={**auth, "Idempotency-Key": "deliver"}
+    )
+    assert delivered.status_code == 200, delivered.text
+    assert delivered.json()["delivered_at"] is not None
+    assert delivered.json()["balance"] == "0.00"
+    assert len(delivered.json()["payments"]) == 2
+    assert (
+        await client.post(
+            f"{order_path}/deliver-stock", headers={**auth, "Idempotency-Key": "deliver"}
+        )
+    ).json() == delivered.json()
+    shared = await client.get("/api/v1/pos/inventory/catalog", headers=other_auth)
+    assert shared.json()["items"][0]["stock"] == {
+        "physical": "8.000000",
+        "reserved": "0",
+        "available": "8.000000",
+    }
+    cash_url = "/api/v1/pos/cash/sessions"
+    cash_id = opened.json()["id"]
+    closed = await client.post(
+        f"{cash_url}/{cash_id}/close",
+        json={"closing_amount": "20.00"},
+        headers={**auth, "Idempotency-Key": "close-stock-sale"},
+    )
+    assert closed.status_code == 200, closed.text
+    cash = (await client.get(cash_url, headers=auth)).json()["items"][0]
+    assert cash["sales_cash_amount"] == "10.50"
+    assert cash["expected_cash_amount"] == "20.50"
+    assert cash["closing_difference"] == "-0.50"
 
 
 async def test_disabled_gate_returns_503_without_writes(confirmation_http) -> None:

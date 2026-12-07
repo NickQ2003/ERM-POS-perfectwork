@@ -215,7 +215,8 @@ async def test_explicit_scope_publication_and_read_only_site_isolation(pos_inven
     response = await client.get("/api/v1/pos/inventory/catalog", headers=pos)
     assert response.status_code == 200
     body = response.json()
-    assert set(body) == {"items", "limit", "offset"}
+    assert set(body) == {"items", "limit", "offset", "stock_checkout_enabled"}
+    assert body["stock_checkout_enabled"] is False
     assert len(body["items"]) == 1
     item = body["items"][0]
     assert item["variant_id"] == str(ids["variant_id"])

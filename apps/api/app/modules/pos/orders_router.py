@@ -1,11 +1,12 @@
-"""POS draft-order endpoints scoped to the authenticated site."""
+"""POS order endpoints scoped to the authenticated site."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 from datetime import UTC, datetime
-from typing import cast
+from decimal import Decimal
+from typing import Literal, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
@@ -18,8 +19,25 @@ from app.db.models import IdempotencyKey, PosAssignment, PosSession, PosSite
 from app.db.session import get_session
 from app.modules.audit import record_operation
 from app.modules.catalog.models import CatalogProduct, CatalogVariant, ChannelProduct
+from app.modules.catalog.prices import current_cop_price_by_variant
 from app.modules.orders.models import Order, OrderItem
-from app.modules.orders.router import OrderItemInput, OrderView, _view
+from app.modules.orders.router import (
+    ConfirmedOrderView,
+    OrderItemInput,
+    OrderView,
+    PosStockConfirmation,
+    StockQuote,
+    StockQuoteItem,
+    _exact_cop_total,
+    _view,
+    confirm_stock_order,
+)
+from app.modules.orders.stock_sale import (
+    PaymentInput,
+    StockSaleView,
+    settle_stock_sale,
+    stock_sale_view,
+)
 from app.modules.pos.router import current_pos
 
 router = APIRouter(prefix="/pos/orders", tags=["pos orders"])
@@ -66,6 +84,18 @@ class PosOrderItemsReplace(PosOrderCreate):
         return self
 
 
+class StockQuoteLineView(StockQuoteItem):
+    sku: str
+    name: str
+    total: Decimal
+
+
+class StockQuoteView(BaseModel):
+    items: list[StockQuoteLineView]
+    total: Decimal
+    currency: str = "COP"
+
+
 async def _authorized_site(
     auth: tuple[PosSession, PosSite, PosAssignment],
 ) -> tuple[PosSession, PosSite]:
@@ -78,6 +108,11 @@ async def _authorized_site(
 def _require_pos_orders_enabled(request: Request) -> None:
     if not getattr(request.app.state.settings, "pos_orders_enabled", False):
         raise HTTPException(503, "POS draft orders are disabled")
+
+
+def _require_pos_stock_checkout_enabled(request: Request) -> None:
+    if not request.app.state.settings.pos_stock_checkout_enabled:
+        raise HTTPException(503, "POS stock checkout is temporarily unavailable")
 
 
 def _ensure_unique_current_variants(items: list[OrderItem]) -> None:
@@ -192,16 +227,26 @@ async def list_pos_drafts(
     session: AsyncSession = Depends(get_session),
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
+    status: Literal["draft", "confirmed"] = Query("draft"),
 ) -> list[OrderView]:
     _, site = await _authorized_site(auth)
     _require_pos_orders_enabled(request)
+    available = select(Order).where(
+        Order.site_id == site.id,
+        Order.company_id == site.company_id,
+        Order.channel == "pos",
+        Order.status == status,
+    )
+    if status == "confirmed":
+        _require_pos_stock_checkout_enabled(request)
+        available = available.where(
+            ~select(OrderItem.id)
+            .where(OrderItem.order_id == Order.id, OrderItem.stock_reservation_id.is_(None))
+            .exists(),
+        )
     orders = (
         await session.scalars(
-            select(Order)
-            .where(Order.site_id == site.id, Order.status == "draft")
-            .order_by(Order.created_at.desc(), Order.id)
-            .offset(offset)
-            .limit(limit)
+            available.order_by(Order.created_at.desc(), Order.id).offset(offset).limit(limit)
         )
     ).all()
     return [await _view(session, order) for order in orders]
@@ -226,6 +271,148 @@ async def get_pos_draft(
     if order is None:
         raise HTTPException(404, "Draft order not found")
     return await _view(session, order)
+
+
+async def _confirmed_stock_order(
+    session: AsyncSession, site: PosSite, order_id: UUID, *, read: bool = False
+) -> Order:
+    order = await session.scalar(
+        select(Order)
+        .where(
+            Order.id == order_id,
+            Order.site_id == site.id,
+            Order.company_id == site.company_id,
+            Order.channel == "pos",
+            Order.status == "confirmed",
+        )
+        .with_for_update(read=read)
+    )
+    if order is None:
+        raise HTTPException(404, "Confirmed POS order not found")
+    return order
+
+
+@router.get("/{order_id}/stock-sale", response_model=StockSaleView)
+async def read_stock_sale(
+    order_id: UUID,
+    request: Request,
+    auth: tuple[PosSession, PosSite, PosAssignment] = Depends(current_pos),
+    session: AsyncSession = Depends(get_session),
+) -> StockSaleView:
+    _, site = await _authorized_site(auth)
+    _require_pos_stock_checkout_enabled(request)
+    order = await _confirmed_stock_order(session, site, order_id, read=True)
+    view, _ = await stock_sale_view(session, order)
+    return view
+
+
+@router.post("/{order_id}/payments", response_model=StockSaleView, status_code=201)
+async def register_stock_payment(
+    order_id: UUID,
+    payload: PaymentInput,
+    request: Request,
+    idempotency_key: str = Header(
+        ..., alias="Idempotency-Key", min_length=1, max_length=255, pattern=r"^[\x21-\x7e]+$"
+    ),
+    auth: tuple[PosSession, PosSite, PosAssignment] = Depends(current_pos),
+    session: AsyncSession = Depends(get_session),
+) -> StockSaleView:
+    pos_session, site = await _authorized_site(auth)
+    _require_pos_stock_checkout_enabled(request)
+    order = await _confirmed_stock_order(session, site, order_id)
+    return await settle_stock_sale(
+        session, order, cast(UUID, pos_session.user_id), idempotency_key, payload
+    )
+
+
+@router.post("/{order_id}/deliver-stock", response_model=StockSaleView)
+async def deliver_stock_sale(
+    order_id: UUID,
+    request: Request,
+    idempotency_key: str = Header(
+        ..., alias="Idempotency-Key", min_length=1, max_length=255, pattern=r"^[\x21-\x7e]+$"
+    ),
+    auth: tuple[PosSession, PosSite, PosAssignment] = Depends(current_pos),
+    session: AsyncSession = Depends(get_session),
+) -> StockSaleView:
+    pos_session, site = await _authorized_site(auth)
+    _require_pos_stock_checkout_enabled(request)
+    order = await _confirmed_stock_order(session, site, order_id)
+    return await settle_stock_sale(session, order, cast(UUID, pos_session.user_id), idempotency_key)
+
+
+@router.get("/{order_id}/stock-quote", response_model=StockQuoteView)
+async def quote_pos_stock(
+    order_id: UUID,
+    request: Request,
+    auth: tuple[PosSession, PosSite, PosAssignment] = Depends(current_pos),
+    session: AsyncSession = Depends(get_session),
+) -> StockQuoteView:
+    _, site = await _authorized_site(auth)
+    _require_pos_stock_checkout_enabled(request)
+    order = await session.scalar(
+        select(Order)
+        .where(
+            Order.id == order_id,
+            Order.site_id == site.id,
+            Order.company_id == site.company_id,
+            Order.channel == "pos",
+            Order.status == "draft",
+        )
+        .with_for_update(read=True)
+    )
+    if order is None:
+        raise HTTPException(404, "Draft order not found")
+    prices = current_cop_price_by_variant(order.company_id, order.channel, datetime.now(UTC))
+    rows = (
+        await session.execute(
+            select(OrderItem, CatalogVariant, prices.c.amount)
+            .join(CatalogVariant, CatalogVariant.id == OrderItem.variant_id)
+            .outerjoin(prices, prices.c.variant_id == OrderItem.variant_id)
+            .where(OrderItem.order_id == order.id)
+            .order_by(OrderItem.id)
+        )
+    ).all()
+    if not 1 <= len(rows) <= 100:
+        raise HTTPException(422, "Orders must contain between 1 and 100 stock items")
+    quote = []
+    for item, variant, amount in rows:
+        if amount is None:
+            raise HTTPException(409, "Exactly one positive COP price must be active")
+        quote.append(
+            StockQuoteLineView(
+                item_id=item.id,
+                quantity=item.quantity,
+                unit_price=amount,
+                sku=variant.sku,
+                name=variant.name,
+                total=_exact_cop_total(amount, item.quantity),
+            )
+        )
+    return StockQuoteView(items=quote, total=sum((line.total for line in quote), Decimal("0")))
+
+
+@router.post("/{order_id}/confirm-stock", response_model=ConfirmedOrderView)
+async def confirm_pos_stock(
+    order_id: UUID,
+    payload: StockQuote,
+    request: Request,
+    idempotency_key: str = Header(
+        ..., alias="Idempotency-Key", min_length=1, max_length=255, pattern=r"^[\x21-\x7e]+$"
+    ),
+    auth: tuple[PosSession, PosSite, PosAssignment] = Depends(current_pos),
+    session: AsyncSession = Depends(get_session),
+) -> ConfirmedOrderView:
+    pos_session, site = await _authorized_site(auth)
+    _require_pos_stock_checkout_enabled(request)
+    return await confirm_stock_order(
+        session,
+        order_id,
+        cast(UUID, pos_session.user_id),
+        idempotency_key,
+        PosStockConfirmation(site.id, cast(UUID, site.company_id), payload),
+        reservations_enabled=request.app.state.settings.inventory_reservations_enabled,
+    )
 
 
 @router.put("/{order_id}/items", response_model=OrderView)
