@@ -1,6 +1,6 @@
 # Plan de avance — PerfectWork y Supercupos
 
-**Primera entrega propuesta:** consola administrativa NEXUS verificada en la
+**Primera entrega propuesta:** consola administrativa verificada en la
 demo aislada, con una demostración separada del acceso POS por sede.
 **Segunda entrega:** piloto POS de caja por sede, antes de conectar pedidos e
 inventario a los operadores. La activación comercial requiere otra aprobación.
@@ -11,11 +11,11 @@ cambia quién es titular del stock. La demo administrativa y el código local
 están en cortes distintos. Las últimas suites reportaron 176 pruebas de backend
 y 100 de frontend; esos resultados no verifican un despliegue nuevo.
 
-## 1. Cerrar la ficha NEXUS y verificar el acceso POS
+## 1. Cerrar la ficha de producto y verificar el acceso POS
 
 Dos líneas independientes que pueden avanzar en paralelo:
 
-- [x] **Catálogo NEXUS.** Preservar los cambios locales de la barra
+- [x] **Catálogo.** Preservar los cambios locales de la barra
   lateral, el panel y la galería. La ficha `/app/catalogo/:productId` lee por ID
   y opera Datos, Variantes, Precios/publicación e Imágenes usando los handlers
   existentes; las secciones se conservan en la URL. Pruebas de frontend y
@@ -91,8 +91,8 @@ autorización de operación real ni sustituyen los bloqueos de negocio.
 
 | Decisión | Motivo y criterio de revisión |
 | --- | --- |
-| La ficha NEXUS tendrá una lectura por ID en la API administrativa. | La ficha debe abrir al recargar y desde un enlace aunque el producto no esté en la página seleccionada. Mantener el permiso de propietario global y las mismas reglas de baja del listado. |
-| Login administrativo y POS comparten la presentación NEXUS y mantienen sesiones independientes. | El mismo idioma visual no da acceso de una sesión a otra. POS mantiene sede explícita, contraseña sin MFA y nuevo ingreso al cambiar de sede. |
+| La ficha de producto tendrá una lectura por ID en la API administrativa. | La ficha debe abrir al recargar y desde un enlace aunque el producto no esté en la página seleccionada. Mantener el permiso de propietario global y las mismas reglas de baja del listado. |
+| Login administrativo y POS comparten la presentación visual y mantienen sesiones independientes. | El mismo idioma visual no da acceso de una sesión a otra. POS mantiene sede explícita, contraseña sin MFA y nuevo ingreso al cambiar de sede. |
 | La primera caja POS es declarativa y admite una abierta por sede. | Simplifica la prueba de apertura/cierre con operadores concurrentes. No limita las sesiones de usuario y no cambia la caja administrativa por empresa. |
 | El piloto declara acceso de caja para `cajero` y `supervisor`; los demás perfiles no reciben permisos implícitos. | Ambos perfiles pueden consultar, abrir y cerrar su caja en este corte. No se asignan atribuciones administrativas, ventas o cobros. Extender la matriz solo cuando se añada una operación concreta. |
 | La sede se obtiene de la sesión autenticada. | Los IDs enviados por el cliente no pueden cambiar el ámbito. Sede operativa, empresa vendedora, propietario y ubicación de stock siguen siendo conceptos distintos. |

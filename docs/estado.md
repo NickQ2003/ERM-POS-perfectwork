@@ -1,6 +1,6 @@
 # Estado del proyecto
 
-## Actualización: consola NEXUS y piloto local POS
+## Actualización: consola administrativa y piloto local POS
 
 El corte actual y sus decisiones se registran en
 [Plan de avance](plan-avance.md). La consola administrativa dispone de

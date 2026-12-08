@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { useAuth } from '../auth/auth-context'
-import './nexus-pages.css'
+import './console-pages.css'
 
 type Company = { id: string; name: string }
 type CashSession = {
@@ -180,7 +180,7 @@ export function CashSessionsPage() {
   const lastItem = Math.min(offset + sessions.length, total)
 
   return (
-    <div className="page page--nexus">
+    <div className="page page--console">
       <header className="page-header">
         <p className="eyebrow">Operación experimental</p>
         <h1>Sesiones de caja</h1>

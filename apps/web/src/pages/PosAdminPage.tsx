@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { useAuth } from '../auth/auth-context'
-import './nexus-pages.css'
+import './console-pages.css'
 
 type Site = { id: string; name: string; company: Company; is_active: boolean }
 type Assignment = {
@@ -176,7 +176,7 @@ export function PosAdminPage() {
   const activeSite = sites.find((site) => site.id === selected)
   const detailsReady = Boolean(activeSite && detailsSite === selected)
   return (
-    <div className="page page--nexus">
+    <div className="page page--console">
       <header className="page-header">
         <p className="eyebrow">Administración · Punto de venta</p>
         <h1>Sedes POS</h1>

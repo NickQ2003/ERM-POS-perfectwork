@@ -14,11 +14,7 @@ export function AccessLayout({
   return (
     <main className="access-layout">
       <div className="access-layout__brand">
-        <span className="access-layout__mark" aria-hidden="true">
-          N
-        </span>
-        <p className="access-layout__wordmark">NEXUS</p>
-        <p>PerfectWork · Supercupos</p>
+        <p className="access-layout__wordmark">PerfectWork · Supercupos</p>
       </div>
       <section className="access-layout__content" aria-labelledby="access-title">
         <p className="eyebrow">{context}</p>

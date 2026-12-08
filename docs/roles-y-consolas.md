@@ -1,4 +1,4 @@
-# Roles, permisos y consolas NEXUS
+# Roles, permisos y consolas de PerfectWork · Supercupos
 
 ## Flujo para el propietario
 
@@ -51,7 +51,7 @@ acciones y su disponibilidad se consultan en `GET /api/v1/permissions/catalog`.
    Los cambios se prueban primero en una demo aislada.
 
 **Decisión de alcance:** «todos los poderes del propietario» significa
-administrar los módulos disponibles de NEXUS. El acceso de operador sigue
+administrar los módulos disponibles de la consola. El acceso de operador sigue
 requiriendo una sesión POS por sede. No se comparte un token administrativo
 con el POS ni se habilitan ventas, cobros o publicación pública.
 
@@ -118,7 +118,7 @@ administrativo y POS son entradas independientes.
 
 ```mermaid
 flowchart TD
-    Login["Ingreso administrativo · /login"] --> Admin["Consola NEXUS · sesión administrativa"]
+    Login["Ingreso administrativo · /login"] --> Admin["Consola administrativa"]
     Admin --> General["General · Inicio"]
     Admin --> Comercial["Comercial"]
     Admin --> Operaciones["Operaciones"]

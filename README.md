@@ -25,7 +25,7 @@ La configuración de ejemplo es solo para desarrollo; no usar sus credenciales c
 
 El Compose raíz requiere `APP_LOGIN_RATE_LIMIT_SECRET` en `.env`; el `.env.example` raíz trae un placeholder solo para desarrollo local. El arranque aplica migraciones, pero **no crea un owner**. El seed se ejecuta aparte con `APP_DATABASE_URL`, `APP_OWNER_EMAIL` y `APP_OWNER_PASSWORD` configurados: desde `apps/api`, ejecuta `python -m app.modules.identity.seed_owner`. No reutilices el placeholder ni credenciales de ejemplo con datos reales.
 
-Para la demo aislada de NEXUS, consulta la [guía de pruebas manuales en Docker](docs/pruebas-demo-docker.md).
+Para la demo aislada de PerfectWork · Supercupos, consulta la [guía de pruebas manuales en Docker](docs/pruebas-demo-docker.md).
 
 ## Desarrollo y verificaciones locales
 

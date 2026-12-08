@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { useAuth } from '../auth/auth-context'
-import './nexus-pages.css'
+import './console-pages.css'
 
 type Company = { id: string; name: string }
 type Customer = { id: string; name: string }
@@ -403,7 +403,7 @@ export function DraftOrdersPage() {
   }
 
   return (
-    <div className="page page--nexus">
+    <div className="page page--console">
       <header className="page-header">
         <p className="eyebrow">Pedidos</p>
         <h1>Borradores de pedidos</h1>

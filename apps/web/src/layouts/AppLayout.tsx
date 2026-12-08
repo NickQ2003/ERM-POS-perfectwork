@@ -60,8 +60,8 @@ export function AppLayout() {
           {menuOpen ? 'Cerrar menú' : 'Abrir menú'}
         </button>
         <div>
-          <p className="app-header__brand">NEXUS</p>
-          <p className="app-header__tagline">PerfectWork · Supercupos</p>
+          <p className="app-header__brand">PerfectWork · Supercupos</p>
+          <p className="app-header__tagline">Consola administrativa</p>
         </div>
         <div className="session-state">
           <span>{user?.email}</span>

@@ -34,7 +34,7 @@
 .identity-no-permissions {
   grid-column: 1 / -1;
   padding-top: 0.75rem;
-  border-top: 1px solid var(--nexus-line);
+  border-top: 1px solid var(--color-border);
 }
 
 .identity-add-grant {

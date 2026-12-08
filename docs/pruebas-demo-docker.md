@@ -1,11 +1,11 @@
-# Guía de pruebas manuales: NEXUS en Docker
+# Guía de pruebas manuales: PerfectWork · Supercupos en Docker
 
 ## 1. Abrir la demo
 
 1. Abre [`venta-demo.env`](../venta-demo.env) en la raíz del proyecto. Es un
    archivo local excluido de Git. Contiene `NEXUS_DEMO_URL` para el POS y
    `NEXUS_MANUFACTURING_URL` para la ficha del pendón.
-2. Para entrar a la consola NEXUS, usa la misma dirección del POS cambiando
+2. Para entrar a la consola administrativa, usa la misma dirección del POS cambiando
    `/pos` por `/app`. Entra con `APP_OWNER_EMAIL` y `APP_OWNER_PASSWORD`.
 3. Para el POS, usa `APP_OPERATOR_EMAIL` y `APP_OPERATOR_PASSWORD`. Elige
    explícitamente la sede antes de pulsar **Iniciar sesión POS**. Puedes usar dos
@@ -54,7 +54,7 @@ siguiente sección. Las pruebas de escritura posteriores dejan sus registros.
    el precio de 9.000 COP, el mismo saldo de 98 disponibles y que no aparecen
    el pedido ni la caja de PerfectWork.
 
-## 3. NEXUS: catálogo, clientes y pedidos
+## 3. Consola: catálogo, clientes y pedidos
 
 1. **General → Inicio**: desde `/app` abre la barra lateral y comprueba que
    puedes navegar a Comercial, Operaciones, Administración y **Acceso rápido
@@ -78,7 +78,7 @@ siguiente sección. Las pruebas de escritura posteriores dejan sus registros.
    administrativo no reserva stock ni crea un pedido visible en el POS de
    una sede.
 
-## 4. NEXUS: inventario, caja administrativa y fabricación
+## 4. Consola: inventario, caja administrativa y fabricación
 
 1. **Operaciones → Inventario**: selecciona **Titular ficticio de inventario**,
    **Almacén compartido · Demo** y la variante `DEMO-TAR-001`. Pulsa **Consultar
@@ -108,7 +108,7 @@ siguiente sección. Las pruebas de escritura posteriores dejan sus registros.
    la versión `1` en **Ver versión anterior**; debe conservar el orden inicial.
    Guardar una versión no lanza producción.
 
-## 5. NEXUS: configuración, roles y sedes
+## 5. Consola: configuración, roles y sedes
 
 1. **Administración → Configuración**: comprueba las dos empresas, el titular
    persona natural y la ubicación compartida en **Entidades registradas**.
@@ -125,7 +125,7 @@ siguiente sección. Las pruebas de escritura posteriores dejan sus registros.
 3. **Administración → Sedes POS → Administrar**: revisa cada sede. Comprueba
    el mismo usuario con perfiles distintos y la misma pareja titular–ubicación.
    Para probar revocación, entra al POS de Supercupos, revoca la asignación de
-   esa sede desde NEXUS y pulsa **Actualizar caja** en el POS. El acceso debe
+   esa sede desde la consola y pulsa **Actualizar caja** en el POS. El acceso debe
    invalidarse. Vuelve a asignar el operador como **Supervisor** en Supercupos
    y confirma que solo puede volver con un nuevo ingreso.
 

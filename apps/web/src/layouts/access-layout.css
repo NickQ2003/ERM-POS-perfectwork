@@ -14,20 +14,9 @@
   color: #fff;
 }
 
-.access-layout__mark {
-  display: grid;
-  width: 2.75rem;
-  height: 2.75rem;
-  place-items: center;
-  border: 1px solid currentColor;
-  border-radius: var(--radius-md);
-  font-weight: 750;
-}
-
 .access-layout__wordmark {
   font-size: clamp(1.25rem, 3vw, 2.5rem);
   font-weight: 750;
-  letter-spacing: 0.08em;
 }
 
 .access-layout__content {
@@ -91,9 +80,5 @@
 
   .access-layout__brand {
     padding: var(--space-4) var(--space-5);
-  }
-
-  .access-layout__mark {
-    display: none;
   }
 }

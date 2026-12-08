@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { useAuth } from '../auth/auth-context'
-import './nexus-pages.css'
+import './console-pages.css'
 
 type Template = {
   id: string
@@ -165,7 +165,7 @@ export function WorkflowTemplatesPage() {
   }
 
   return (
-    <div className="page page--nexus">
+    <div className="page page--console">
       <header className="page-header">
         <p className="eyebrow">Configuración · acceso propietario global</p>
         <h1>Plantillas de workflow</h1>

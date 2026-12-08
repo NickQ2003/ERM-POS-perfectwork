@@ -1,0 +1,178 @@
+.page--console {
+  --console-ink: #09090b;
+  --console-muted: #52525b;
+  --console-line: #e4e4e7;
+  --console-surface: #f9fafb;
+  gap: 1.25rem;
+  color: var(--console-ink);
+}
+
+.page--console .page-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  column-gap: 1.5rem;
+  padding-bottom: 1.25rem;
+  border-bottom: 1px solid var(--console-line);
+}
+
+.page--console .page-header .eyebrow,
+.page--console .page-header h1,
+.page--console .page-header .lead {
+  grid-column: 1;
+}
+
+.page--console .page-header .eyebrow {
+  color: var(--console-muted);
+  font-size: 0.6875rem;
+  letter-spacing: 0.09em;
+}
+
+.page--console .page-header h1 {
+  font-size: clamp(1.65rem, 3vw, 1.9rem);
+  letter-spacing: -0.035em;
+  line-height: 1.2;
+}
+
+.page--console .lead {
+  max-width: 68ch;
+  font-size: 0.9375rem;
+}
+
+.page--console > .panel {
+  min-width: 0;
+  padding: 1.25rem;
+  border-color: var(--console-line);
+  border-radius: 0.7rem;
+  background: #fff;
+  box-shadow: none;
+}
+
+.page--console .panel h2 {
+  font-size: 1.05rem;
+  letter-spacing: -0.02em;
+}
+
+.page--console .panel h3 {
+  font-size: 0.9rem;
+}
+
+.page--console .meta,
+.page--console .notice {
+  font-size: 0.8125rem;
+}
+
+.page--console .identity-form,
+.page--console .identity-actions {
+  gap: 0.75rem;
+}
+
+.page--console .identity-form label,
+.page--console .identity-actions label {
+  font-size: 0.8125rem;
+  font-weight: 550;
+}
+
+.page--console .identity-form input,
+.page--console .identity-form select,
+.page--console .identity-form textarea,
+.page--console .identity-actions input,
+.page--console .identity-actions select,
+.page--console .panel > label select {
+  min-height: 2.5rem;
+  border-color: var(--console-line);
+  border-radius: 0.45rem;
+  background: #fff;
+}
+
+.page--console .button,
+.page--console .identity-actions button,
+.page--console .panel > button,
+.page--console .panel button {
+  min-height: 2.35rem;
+  border-color: var(--console-line);
+  border-radius: 0.45rem;
+  font-size: 0.8125rem;
+}
+
+.page--console .button--primary {
+  border-color: var(--console-ink);
+  background: var(--console-ink);
+  color: white;
+}
+
+.page--console .button:focus-visible,
+.page--console button:focus-visible,
+.page--console input:focus-visible,
+.page--console select:focus-visible,
+.page--console textarea:focus-visible {
+  outline: 2px solid #52525b;
+  outline-offset: 2px;
+}
+
+.page--console .table-wrap {
+  max-width: 100%;
+  border: 1px solid var(--console-line);
+  border-radius: 0.5rem;
+}
+
+.page--console .table {
+  min-width: 36rem;
+  font-size: 0.8125rem;
+}
+
+.page--console .table thead th {
+  background: var(--console-surface);
+  font-size: 0.6875rem;
+  text-transform: none;
+}
+
+.page--console .table th,
+.page--console .table td {
+  padding: 0.75rem 1rem;
+}
+
+.page--console fieldset {
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid var(--console-line);
+  border-radius: 0.5rem;
+}
+
+.page--console legend {
+  padding-inline: 0.35rem;
+  font-weight: 600;
+}
+
+.page--console [role='alertdialog'] {
+  border-color: #a1a1aa;
+}
+
+@media (max-width: 40rem) {
+  .page--console .page-header {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.35rem;
+    padding-bottom: 1rem;
+  }
+
+  .page--console > .panel {
+    padding: 1rem;
+  }
+
+  .page--console .identity-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .page--console .table-wrap {
+    margin-inline: -0.25rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page--console *,
+  .page--console *::before,
+  .page--console *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
