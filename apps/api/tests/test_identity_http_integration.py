@@ -9,11 +9,12 @@ import os
 import threading
 import time
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import uuid4
 
 import pytest
+from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.engine import make_url
@@ -43,6 +44,7 @@ from app.modules.bom import models as _bom_models  # noqa: F401
 from app.modules.bom.models import BomComponent, BomVersion
 from app.modules.catalog import models as _catalog_models  # noqa: F401
 from app.modules.catalog.models import CatalogProduct, CatalogVariant, ChannelProduct
+from app.modules.identity import router as identity_router
 from app.modules.identity.security import hash_password, token_digest
 from app.modules.inventory import models as _inventory_models  # noqa: F401
 from app.modules.inventory.models import InventoryMovement
@@ -53,7 +55,7 @@ pytestmark = pytest.mark.integration
 
 
 @pytest.fixture
-async def identity_http() -> AsyncIterator[tuple[AsyncClient, async_sessionmaker[AsyncSession]]]:
+async def identity_app() -> AsyncIterator[tuple[FastAPI, async_sessionmaker[AsyncSession]]]:
     database_url = os.getenv("TEST_DATABASE_URL", "")
     if not database_url:
         pytest.skip("TEST_DATABASE_URL is not configured")
@@ -87,11 +89,19 @@ async def identity_http() -> AsyncIterator[tuple[AsyncClient, async_sessionmaker
     )
     app.state.engine = engine
     app.state.session_factory = factory
+    try:
+        yield app, factory
+    finally:
+        await engine.dispose()
+
+
+@pytest.fixture
+async def identity_http(
+    identity_app: tuple[FastAPI, async_sessionmaker[AsyncSession]],
+) -> AsyncIterator[tuple[AsyncClient, async_sessionmaker[AsyncSession]]]:
+    app, factory = identity_app
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        try:
-            yield client, factory
-        finally:
-            await engine.dispose()
+        yield client, factory
 
 
 async def _create_user(
@@ -130,6 +140,37 @@ async def test_login_me_and_logout_revoke_token(
     logout = await client.post("/api/v1/auth/logout", headers=auth)
     assert logout.status_code == 204
     assert (await client.get("/api/v1/auth/me", headers=auth)).status_code == 401
+
+
+async def test_login_does_not_return_success_when_session_cannot_commit(
+    identity_app: tuple[FastAPI, async_sessionmaker[AsyncSession]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app, factory = identity_app
+    email = "immediate-login@example.test"
+    password = "integration-test-password"
+    user = await _create_user(factory, email, password)
+    token = "known-token-for-test"
+    async with factory() as session:
+        session.add(
+            AuthSession(
+                user_id=user.id,
+                token_hash=token_digest(token),
+                expires_at=datetime.now(UTC) + timedelta(hours=1),
+            )
+        )
+        await session.commit()
+
+    monkeypatch.setattr(identity_router, "new_session_token", lambda: token)
+    async with AsyncClient(
+        transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test"
+    ) as browser:
+        login = await browser.post(
+            "/api/v1/auth/login", json={"email": email, "password": password}
+        )
+
+    assert login.status_code == 500
+    assert "access_token" not in login.json()
 
 
 async def test_pos_login_is_site_scoped_and_session_is_revoked_with_assignment(

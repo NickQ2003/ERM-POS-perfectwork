@@ -159,7 +159,8 @@ async def current_user(
 async def login(
     payload: LoginRequest,
     request: Request,
-    session: AsyncSession = Depends(get_session),
+    # Commit the session before the client can use the returned token.
+    session: AsyncSession = Depends(get_session, scope="function"),
 ) -> LoginResponse:
     email = normalize_email(payload.email)
     await enforce_login_rate_limit(session, request, email, request.app.state.settings)
