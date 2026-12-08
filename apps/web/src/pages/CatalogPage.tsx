@@ -30,14 +30,21 @@ type Category = { id: string; name: string; description: string | null; is_activ
 type CategoryPage = { data: Category[]; page: number; page_size: number; total: number }
 type ProductMedia = { id: string; content_type: 'image/jpeg' | 'image/png'; previewUrl?: string }
 type Channel = 'pos' | 'perfectwork_web' | 'supercupos_web'
+type PriceCompany = 'PerfectWork' | 'Supercupos'
 
 const channels: Channel[] = ['pos', 'perfectwork_web', 'supercupos_web']
 const detailSections = ['datos', 'variantes', 'precios', 'imagenes', 'fabricacion'] as const
-const priceChannels: { channel: Channel; title: string }[] = [
-  { channel: 'supercupos_web', title: 'Precio mayorista · Supercupos' },
-  { channel: 'perfectwork_web', title: 'Precio minorista · PerfectWork' },
-  { channel: 'pos', title: 'Precio POS' },
+const priceChannels: { channel: Channel; company: PriceCompany; title: string }[] = [
+  { channel: 'supercupos_web', company: 'Supercupos', title: 'Precio mayorista · Supercupos' },
+  { channel: 'perfectwork_web', company: 'PerfectWork', title: 'Precio minorista · PerfectWork' },
+  { channel: 'pos', company: 'PerfectWork', title: 'Precio POS · PerfectWork' },
+  { channel: 'pos', company: 'Supercupos', title: 'Precio POS · Supercupos' },
 ]
+
+function findPriceCompany(companies: Company[], brand: PriceCompany) {
+  const matches = companies.filter(({ name }) => name === brand || name === `${brand} · Demo`)
+  return matches.length === 1 ? matches[0] : undefined
+}
 
 function dateTimeWithZone(value: FormDataEntryValue | null) {
   if (!value) return null
@@ -88,6 +95,10 @@ export function CatalogPage() {
   const mediaTrigger = useRef<HTMLButtonElement>(null)
   const mediaBusy = uploadingMedia || deletingMedia
   const currentProduct = directProduct?.id === productId ? directProduct : null
+  const priceCompanies = {
+    PerfectWork: findPriceCompany(companies, 'PerfectWork'),
+    Supercupos: findPriceCompany(companies, 'Supercupos'),
+  }
 
   const request = useCallback(
     <T,>(path: string, init: RequestInit = {}) => authenticatedRequest<T>(path, init),
@@ -289,7 +300,7 @@ export function CatalogPage() {
     let active = true
     void request<Company[]>('/companies')
       .then((result) => {
-        if (active) setCompanies(result)
+        if (active) setCompanies(Array.isArray(result) ? result : [])
       })
       .catch((reason) => {
         if (active)
@@ -473,7 +484,11 @@ export function CatalogPage() {
     }
   }
 
-  async function submitPrice(event: React.FormEvent<HTMLFormElement>) {
+  async function submitPrice(
+    event: React.FormEvent<HTMLFormElement>,
+    companyId: string,
+    channel: Channel,
+  ) {
     event.preventDefault()
     const formElement = event.currentTarget
     if (!selectedVariant) return
@@ -482,8 +497,8 @@ export function CatalogPage() {
       await request(`/catalog/variants/${selectedVariant}/prices`, {
         method: 'POST',
         body: JSON.stringify({
-          company_id: String(data.get('company_id')),
-          channel: String(data.get('channel')),
+          company_id: companyId,
+          channel,
           amount: String(data.get('amount')),
           valid_from: dateTimeWithZone(data.get('valid_from')),
           valid_to: dateTimeWithZone(data.get('valid_to')),
@@ -1130,45 +1145,41 @@ export function CatalogPage() {
           {!isProductDetail && variantControls}
           {selectedVariant && (
             <>
-              {priceChannels.map(({ channel, title }) => (
-                <form
-                  className="identity-form"
-                  key={channel}
-                  aria-label={title}
-                  onSubmit={submitPrice}
-                >
-                  <h3>{title}</h3>
-                  <input type="hidden" name="channel" value={channel} />
-                  <label>
-                    Empresa asociada
-                    <select name="company_id" required defaultValue="">
-                      <option value="" disabled>
-                        Seleccionar empresa…
-                      </option>
-                      {companies.map((company) => (
-                        <option key={company.id} value={company.id}>
-                          {company.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Precio
-                    <input name="amount" type="number" min="0" step="0.01" required />
-                  </label>
-                  <label>
-                    Válido desde
-                    <input name="valid_from" type="datetime-local" />
-                  </label>
-                  <label>
-                    Válido hasta
-                    <input name="valid_to" type="datetime-local" />
-                  </label>
-                  <button className="button button--primary" type="submit">
-                    Registrar precio
-                  </button>
-                </form>
-              ))}
+              {(!priceCompanies.PerfectWork || !priceCompanies.Supercupos) && (
+                <p className="notice">
+                  No se encontró una empresa única para todos los precios. Revisa PerfectWork y
+                  Supercupos en Configuración.
+                </p>
+              )}
+              {priceChannels.map(({ channel, company, title }) => {
+                const linkedCompany = priceCompanies[company]
+                if (!linkedCompany) return null
+                return (
+                  <form
+                    className="identity-form"
+                    key={title}
+                    aria-label={title}
+                    onSubmit={(event) => void submitPrice(event, linkedCompany.id, channel)}
+                  >
+                    <h3>{title}</h3>
+                    <label>
+                      Precio
+                      <input name="amount" type="number" min="0" step="0.01" required />
+                    </label>
+                    <label>
+                      Válido desde
+                      <input name="valid_from" type="datetime-local" />
+                    </label>
+                    <label>
+                      Válido hasta
+                      <input name="valid_to" type="datetime-local" />
+                    </label>
+                    <button className="button button--primary" type="submit">
+                      Registrar precio
+                    </button>
+                  </form>
+                )
+              })}
               <form className="identity-form" onSubmit={submitPublication}>
                 <label>
                   Empresa

@@ -157,7 +157,7 @@ describe('CatalogPage', () => {
     expect(screen.queryByRole('heading', { name: 'Productos' })).not.toBeInTheDocument()
   })
 
-  it('registra precios y publicación de una variante dentro de Precios y publicación', async () => {
+  it('registra precios para la empresa fija de cada formulario con una sola variante', async () => {
     const user = userEvent.setup()
     const product = {
       id: 'p-prices',
@@ -166,11 +166,15 @@ describe('CatalogPage', () => {
       product_type: 'sellable',
       is_active: true,
     }
-    const calls: { url: string; method: string }[] = []
+    const calls: { url: string; method: string; body?: unknown }[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = String(input)
       const method = init?.method || 'GET'
-      calls.push({ url, method })
+      calls.push({
+        url,
+        method,
+        body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+      })
       if (url.endsWith('/catalog/products/p-prices')) return Response.json(product)
       if (url.includes('/catalog/products?'))
         return Response.json({ data: [product], page: 1, page_size: 20, total: 1 })
@@ -181,7 +185,12 @@ describe('CatalogPage', () => {
           page_size: 100,
           total: 1,
         })
-      if (url.includes('/companies')) return Response.json([{ id: 'co-1', name: 'Tienda Centro' }])
+      if (url.includes('/companies'))
+        return Response.json([
+          { id: 'other', name: 'Tienda Centro' },
+          { id: 'perfectwork', name: 'PerfectWork · Demo' },
+          { id: 'supercupos', name: 'Supercupos' },
+        ])
       if (url.includes('/catalog/variants/v-prices/prices') && method === 'POST')
         return Response.json({ id: 'price-1' }, { status: 201 })
       if (method === 'PUT' && url.includes('/publication'))
@@ -193,16 +202,27 @@ describe('CatalogPage', () => {
     renderPage('/app/catalogo/p-prices?seccion=precios')
     await screen.findByRole('option', { name: 'SKU-P — Base' })
     await user.selectOptions(await screen.findByLabelText('Variante'), 'v-prices')
-    const wholesaleForm = screen.getByRole('form', { name: 'Precio mayorista · Supercupos' })
-    await user.selectOptions(within(wholesaleForm).getByLabelText('Empresa asociada'), 'co-1')
-    await user.type(within(wholesaleForm).getByLabelText('Precio'), '1250')
-    await user.click(within(wholesaleForm).getByRole('button', { name: 'Registrar precio' }))
-    await waitFor(() =>
-      expect(calls.some((call) => call.method === 'POST' && call.url.includes('/prices'))).toBe(
-        true,
-      ),
+    const targets = [
+      ['Precio mayorista · Supercupos', 'supercupos', 'supercupos_web'],
+      ['Precio minorista · PerfectWork', 'perfectwork', 'perfectwork_web'],
+      ['Precio POS · PerfectWork', 'perfectwork', 'pos'],
+      ['Precio POS · Supercupos', 'supercupos', 'pos'],
+    ]
+    for (const [name, company, channel] of targets) {
+      const form = screen.getByRole('form', { name })
+      expect(within(form).queryByRole('combobox')).not.toBeInTheDocument()
+      await user.type(within(form).getByLabelText('Precio'), '1250')
+      await user.click(within(form).getByRole('button', { name: 'Registrar precio' }))
+      expect(calls).toContainEqual({
+        url: expect.stringContaining('/catalog/variants/v-prices/prices'),
+        method: 'POST',
+        body: { company_id: company, channel, amount: '1250', valid_from: null, valid_to: null },
+      })
+    }
+    await user.selectOptions(
+      screen.getByLabelText('Empresa', { selector: 'select' }),
+      'perfectwork',
     )
-    await user.selectOptions(screen.getByLabelText('Empresa', { selector: 'select' }), 'co-1')
     await user.click(screen.getByRole('button', { name: 'Guardar publicación' }))
     await waitFor(() =>
       expect(calls.some((call) => call.method === 'PUT' && call.url.includes('/publication'))).toBe(
@@ -211,7 +231,7 @@ describe('CatalogPage', () => {
     )
     expect(
       calls.filter((call) => call.method === 'POST' && call.url.includes('/prices')),
-    ).toHaveLength(1)
+    ).toHaveLength(4)
     vi.restoreAllMocks()
   })
 
@@ -535,7 +555,7 @@ describe('CatalogPage', () => {
     vi.restoreAllMocks()
   })
 
-  it('loads variants from the backend and uses real companies for price and publication', async () => {
+  it('loads variants and blocks price entry when its fixed company is missing or ambiguous', async () => {
     const user = userEvent.setup()
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
@@ -558,7 +578,11 @@ describe('CatalogPage', () => {
         )
       }
       if (url.includes('/companies'))
-        return new Response(JSON.stringify([{ id: 'company-1', name: 'Tienda Centro' }]))
+        return Response.json([
+          { id: 'other', name: 'Tienda Centro' },
+          { id: 'co-1', name: 'PerfectWork' },
+          { id: 'co-2', name: 'PerfectWork · Demo' },
+        ])
       if (url.includes('/products/product-1/variants')) {
         return new Response(
           JSON.stringify({
@@ -593,10 +617,9 @@ describe('CatalogPage', () => {
       expect.stringContaining('/catalog/products/product-1/variants?page=1&page_size=100'),
       expect.anything(),
     )
-    expect(screen.getAllByRole('option', { name: 'Tienda Centro' })).toHaveLength(4)
-    expect(screen.getByRole('form', { name: 'Precio mayorista · Supercupos' })).toBeInTheDocument()
-    expect(screen.getByRole('form', { name: 'Precio minorista · PerfectWork' })).toBeInTheDocument()
-    expect(screen.getByRole('form', { name: 'Precio POS' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Tienda Centro' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Registrar precio' })).not.toBeInTheDocument()
+    expect(screen.getByText(/no se encontró una empresa única/i)).toBeInTheDocument()
     expect(screen.queryByLabelText('UUID de empresa')).not.toBeInTheDocument()
     vi.restoreAllMocks()
   })
