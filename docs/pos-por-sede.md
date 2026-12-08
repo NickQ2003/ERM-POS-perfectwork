@@ -90,3 +90,6 @@ usuario ficticio. Elige **PerfectWork · Punto de venta demo**, abre caja y
 añade el artículo `DEMO-TAR-001` (12.500 COP por unidad). La misma cuenta
 puede consultar **Supercupos · Punto de venta demo** (9.000 COP por unidad)
 para ver que el precio cambia y la disponibilidad del almacén es la misma.
+
+El recorrido con cantidades y resultados esperados está en la
+[guía de pruebas manuales en Docker](pruebas-demo-docker.md).
