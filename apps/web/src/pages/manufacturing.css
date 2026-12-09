@@ -1,0 +1,110 @@
+.manufacturing-route {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.manufacturing-route > header,
+.route-scope,
+.route-editor {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-2);
+}
+
+.route-scope {
+  max-width: 30rem;
+  font-weight: 650;
+}
+
+.route-scope select {
+  min-width: 0;
+  font-weight: 400;
+}
+
+.route-preview,
+.route-process,
+.route-materials {
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.route-preview {
+  background: var(--color-primary-soft);
+}
+
+.route-preview ol {
+  margin-block: var(--space-2) 0;
+  padding-inline-start: 1.5rem;
+}
+
+.route-processes,
+.route-steps {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.route-processes:empty {
+  display: none;
+}
+
+.route-process {
+  display: grid;
+  gap: var(--space-2);
+  background: var(--color-surface-muted);
+}
+
+.route-process-header,
+.route-actions,
+.route-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.route-process-header {
+  justify-content: space-between;
+}
+
+.identity-actions .route-check,
+.route-check {
+  display: inline-flex;
+  min-height: 2.75rem;
+}
+
+.route-check input[type='checkbox'] {
+  width: 1.25rem;
+  min-height: 1.25rem;
+  height: 1.25rem;
+  accent-color: var(--color-primary);
+}
+
+.route-status {
+  padding: 0.2rem 0.55rem;
+  border-radius: 1rem;
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
+  font-size: 0.875rem;
+}
+
+.route-status[data-enabled='true'] {
+  background: var(--color-primary-soft);
+  color: var(--color-primary-strong);
+}
+
+.route-steps li {
+  padding-inline-start: var(--space-2);
+  border-inline-start: 2px solid var(--color-border);
+}
+
+.route-process summary {
+  min-height: 2.75rem;
+  align-content: center;
+  cursor: pointer;
+}

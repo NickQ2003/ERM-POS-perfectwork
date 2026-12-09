@@ -235,6 +235,95 @@ describe('CatalogPage', () => {
     vi.restoreAllMocks()
   })
 
+  it('edita una ruta heredada por variante conservando los procesos omitidos', async () => {
+    const user = userEvent.setup()
+    const product = {
+      id: 'cards',
+      name: 'Tarjetas',
+      description: null,
+      product_type: 'sellable',
+      is_active: true,
+    }
+    const processes = [
+      {
+        template_id: 'design',
+        workflow_version_id: 'design-v1',
+        name: 'Revisión de arte',
+        version: 1,
+        enabled: true,
+        steps: [
+          { key: 'review', name: 'Revisar medidas', enabled: true, enabled_by_default: true },
+        ],
+      },
+      {
+        template_id: 'laminate',
+        workflow_version_id: 'laminate-v1',
+        name: 'Laminado en frío',
+        version: 1,
+        enabled: true,
+        steps: [],
+      },
+    ]
+    const base = { version: 1, inherited: false, processes }
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/catalog/products/cards')) return Response.json(product)
+      if (url.includes('/products/cards/variants'))
+        return Response.json({
+          data: [{ id: 'plain', product_id: 'cards', sku: '44', name: 'Sin acabado' }],
+          total: 1,
+        })
+      if (url.endsWith('/production-pipeline')) return Response.json(base)
+      if (url.endsWith('/production-pipeline?variant_id=plain'))
+        return init?.method === 'POST'
+          ? Response.json({
+              version: 1,
+              inherited: false,
+              processes: [
+                { ...processes[0], steps: [{ ...processes[0].steps[0], enabled: false }] },
+                { ...processes[1], enabled: false },
+              ],
+            })
+          : Response.json({ ...base, inherited: true })
+      if (url.includes('/bom/variants/plain/versions')) return Response.json({ data: [] })
+      if (url.endsWith('/workflow-templates')) return Response.json([])
+      return Response.json({ data: [], page: 1, page_size: 20, total: 0 })
+    })
+
+    renderPage('/app/catalogo/cards?seccion=fabricacion')
+    await screen.findByRole('option', { name: '44 · Sin acabado' })
+    await user.selectOptions(screen.getByLabelText('Editar ruta para'), 'plain')
+    expect(await screen.findByText(/hereda la ruta base/)).toBeInTheDocument()
+    await user.click(screen.getByText(/Ver y ajustar pasos/, { selector: 'summary' }))
+    const step = screen.getByRole('switch', { name: 'Incluir paso Revisar medidas' })
+    expect(step).toBeChecked()
+    await user.click(step)
+    await user.click(screen.getByRole('switch', { name: 'Incluir proceso Laminado en frío' }))
+    await user.click(screen.getByRole('button', { name: 'Guardar ruta de la variante' }))
+
+    expect(await screen.findByText('Ruta de la variante · versión 1')).toBeInTheDocument()
+    const save = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')
+    expect(save?.[0]).toContain('/production-pipeline?variant_id=plain')
+    expect(JSON.parse(String(save?.[1]?.body))).toEqual({
+      processes: [
+        {
+          workflow_version_id: 'design-v1',
+          enabled: true,
+          step_overrides: { review: false },
+        },
+        { workflow_version_id: 'laminate-v1', enabled: false, step_overrides: {} },
+      ],
+    })
+    expect(
+      screen.getByRole('switch', { name: 'Incluir proceso Laminado en frío' }),
+    ).not.toBeChecked()
+    await user.selectOptions(screen.getByLabelText('Editar ruta para'), '')
+    expect(
+      await screen.findByRole('switch', { name: 'Incluir proceso Laminado en frío' }),
+    ).toBeChecked()
+    vi.restoreAllMocks()
+  })
+
   it('carga y sube imágenes desde la sección Imágenes de la ficha directa', async () => {
     const user = userEvent.setup()
     const product = {

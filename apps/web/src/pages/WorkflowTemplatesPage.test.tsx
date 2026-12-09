@@ -47,6 +47,10 @@ describe('WorkflowTemplatesPage', () => {
   it('creates and inspects real immutable workflow configuration versions', async () => {
     const user = userEvent.setup()
     let createdVersion = false
+    const definition = {
+      steps: [{ key: 'revision', name: 'Revisión', enabled_by_default: false }],
+      transitions: [],
+    }
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = String(input)
       if (init?.method === 'POST' && url.endsWith('/workflow-templates'))
@@ -67,7 +71,7 @@ describe('WorkflowTemplatesPage', () => {
             id: 'version-1',
             template_id: 'template-1',
             version: 1,
-            definition: { steps: [{ key: 'revision', name: 'Revisión' }], transitions: [] },
+            definition,
             created_by: 'owner-1',
             created_at: '2026-01-01',
           },
@@ -82,7 +86,7 @@ describe('WorkflowTemplatesPage', () => {
                   id: 'version-1',
                   template_id: 'template-1',
                   version: 1,
-                  definition: { steps: [{ key: 'revision', name: 'Revisión' }], transitions: [] },
+                  definition,
                   created_by: 'owner-1',
                   created_at: '2026-01-01',
                 },
@@ -94,7 +98,7 @@ describe('WorkflowTemplatesPage', () => {
           id: 'version-1',
           template_id: 'template-1',
           version: 1,
-          definition: { steps: [{ key: 'revision', name: 'Revisión' }], transitions: [] },
+          definition,
           created_by: 'owner-1',
           created_at: '2026-01-01',
         })
@@ -115,6 +119,9 @@ describe('WorkflowTemplatesPage', () => {
     await user.click(await screen.findByRole('button', { name: /Aprobaciones internas/ }))
     await user.type(screen.getByLabelText('Clave de etapa 1'), 'revision')
     await user.type(screen.getByLabelText('Nombre de etapa 1'), 'Revisión')
+    const enabled = screen.getByRole('checkbox', { name: 'Activar esta etapa por defecto' })
+    expect(enabled).toBeChecked()
+    await user.click(enabled)
     await user.click(screen.getByRole('button', { name: 'Crear versión' }))
 
     expect(await screen.findByText(/Versión 1 creada/)).toBeInTheDocument()
@@ -125,7 +132,7 @@ describe('WorkflowTemplatesPage', () => {
       expect.objectContaining({ Authorization: 'Bearer memory-token' }),
     )
     expect(JSON.parse(String(createCall?.[1]?.body))).toEqual({
-      steps: [{ key: 'revision', name: 'Revisión', description: null }],
+      steps: [{ key: 'revision', name: 'Revisión', description: null, enabled_by_default: false }],
       transitions: [],
     })
     expect(screen.getByText(/no ejecuta flujos, no activa producción/i)).toBeInTheDocument()
@@ -133,6 +140,7 @@ describe('WorkflowTemplatesPage', () => {
     expect(
       await screen.findByRole('heading', { name: 'Definición de versión 1' }),
     ).toBeInTheDocument()
+    expect(screen.getByText('Omitida por defecto')).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining('/workflow-templates/template-1/versions/1'),
       expect.anything(),

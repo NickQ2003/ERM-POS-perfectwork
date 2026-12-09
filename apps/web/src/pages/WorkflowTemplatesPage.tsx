@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { useAuth } from '../auth/auth-context'
 import './console-pages.css'
+import './manufacturing.css'
 
 type Template = {
   id: string
@@ -10,21 +11,26 @@ type Template = {
   owner_user_id: string
   created_at: string
 }
-type Step = { key: string; name: string; description: string }
+type Step = { key: string; name: string; description: string; enabled_by_default: boolean }
 type Transition = { from_step: string; to_step: string; rule: string }
 type Version = {
   id: string
   template_id: string
   version: number
   definition: {
-    steps: Array<{ key: string; name: string; description?: string | null }>
+    steps: Array<{
+      key: string
+      name: string
+      description?: string | null
+      enabled_by_default?: boolean
+    }>
     transitions: Array<{ from_step: string; to_step: string; rule: Record<string, unknown> }>
   }
   created_by: string
   created_at: string
 }
 
-const emptyStep = (): Step => ({ key: '', name: '', description: '' })
+const emptyStep = (): Step => ({ key: '', name: '', description: '', enabled_by_default: true })
 const emptyTransition = (): Transition => ({ from_step: '', to_step: '', rule: '{}' })
 
 export function WorkflowTemplatesPage() {
@@ -40,6 +46,10 @@ export function WorkflowTemplatesPage() {
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [loading, setLoading] = useState(false)
+  const inspectedStepNames = new Map(
+    inspected?.definition.steps.map(({ key, name }) => [key, name]),
+  )
+  const namedSteps = steps.filter((step) => step.key)
 
   const request = useCallback(
     <T,>(path: string, init: RequestInit = {}) => authenticatedRequest<T>(path, init),
@@ -136,6 +146,7 @@ export function WorkflowTemplatesPage() {
         key: step.key.trim(),
         name: step.name.trim(),
         description: step.description.trim() || null,
+        enabled_by_default: step.enabled_by_default,
       })),
       transitions: parsedTransitions,
     }
@@ -281,9 +292,40 @@ export function WorkflowTemplatesPage() {
                   Creada por {inspected.created_by} ·{' '}
                   {new Date(inspected.created_at).toLocaleString()}
                 </p>
-                <pre>
-                  <code>{JSON.stringify(inspected.definition, null, 2)}</code>
-                </pre>
+                <h4>Etapas</h4>
+                <ol>
+                  {inspected.definition.steps.map((step) => (
+                    <li key={step.key}>
+                      <strong>{step.name}</strong>
+                      {' · '}
+                      <span>
+                        {step.enabled_by_default === false
+                          ? 'Omitida por defecto'
+                          : 'Activa por defecto'}
+                      </span>
+                      {step.description && <p className="meta">{step.description}</p>}
+                    </li>
+                  ))}
+                </ol>
+                <h4>Transiciones</h4>
+                {inspected.definition.transitions.length ? (
+                  <ul>
+                    {inspected.definition.transitions.map(({ from_step, to_step }) => (
+                      <li key={`${from_step}:${to_step}`}>
+                        {inspectedStepNames.get(from_step) ?? from_step} →{' '}
+                        {inspectedStepNames.get(to_step) ?? to_step}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>No hay transiciones registradas en esta versión.</p>
+                )}
+                <details>
+                  <summary>Ver definición técnica</summary>
+                  <pre>
+                    <code>{JSON.stringify(inspected.definition, null, 2)}</code>
+                  </pre>
+                </details>
               </div>
             )}
           </section>
@@ -291,7 +333,8 @@ export function WorkflowTemplatesPage() {
           <section className="panel" aria-labelledby="create-version-heading">
             <h2 id="create-version-heading">Crear versión de configuración</h2>
             <p className="meta">
-              Ingresa solo etapas y transiciones que correspondan a una configuración real.
+              Define las etapas del proceso. Cada producto puede ajustar qué etapas usa sin cambiar
+              esta plantilla.
             </p>
             <form className="identity-form" onSubmit={(event) => void createVersion(event)}>
               {steps.map((step, index) => (
@@ -342,6 +385,22 @@ export function WorkflowTemplatesPage() {
                       }
                     />
                   </label>
+                  <label className="route-check">
+                    <input
+                      type="checkbox"
+                      checked={step.enabled_by_default}
+                      onChange={(event) =>
+                        setSteps((current) =>
+                          current.map((item, i) =>
+                            i === index
+                              ? { ...item, enabled_by_default: event.target.checked }
+                              : item,
+                          ),
+                        )
+                      }
+                    />
+                    Activar esta etapa por defecto
+                  </label>
                   {steps.length > 1 && (
                     <button
                       type="button"
@@ -365,7 +424,7 @@ export function WorkflowTemplatesPage() {
                   <legend>Transición {index + 1}</legend>
                   <label>
                     Desde
-                    <input
+                    <select
                       required
                       value={transition.from_step}
                       onChange={(event) =>
@@ -375,11 +434,18 @@ export function WorkflowTemplatesPage() {
                           ),
                         )
                       }
-                    />
+                    >
+                      <option value="">Seleccionar etapa…</option>
+                      {namedSteps.map((step, position) => (
+                        <option key={position} value={step.key}>
+                          {step.name || step.key}
+                        </option>
+                      ))}
+                    </select>
                   </label>
                   <label>
                     Hacia
-                    <input
+                    <select
                       required
                       value={transition.to_step}
                       onChange={(event) =>
@@ -389,22 +455,32 @@ export function WorkflowTemplatesPage() {
                           ),
                         )
                       }
-                    />
+                    >
+                      <option value="">Seleccionar etapa…</option>
+                      {namedSteps.map((step, position) => (
+                        <option key={position} value={step.key}>
+                          {step.name || step.key}
+                        </option>
+                      ))}
+                    </select>
                   </label>
-                  <label>
-                    Regla (objeto JSON)
-                    <textarea
-                      value={transition.rule}
-                      onChange={(event) =>
-                        setTransitions((current) =>
-                          current.map((item, i) =>
-                            i === index ? { ...item, rule: event.target.value } : item,
-                          ),
-                        )
-                      }
-                      aria-describedby="rule-help"
-                    />
-                  </label>
+                  <details>
+                    <summary>Regla avanzada (opcional)</summary>
+                    <label>
+                      Regla (objeto JSON)
+                      <textarea
+                        value={transition.rule}
+                        onChange={(event) =>
+                          setTransitions((current) =>
+                            current.map((item, i) =>
+                              i === index ? { ...item, rule: event.target.value } : item,
+                            ),
+                          )
+                        }
+                        aria-describedby="rule-help"
+                      />
+                    </label>
+                  </details>
                   <button
                     type="button"
                     onClick={() =>
