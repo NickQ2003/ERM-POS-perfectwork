@@ -407,6 +407,81 @@ async def test_product_pipeline_pins_workflow_versions_in_order(confirmation_htt
     assert (await client.get(path)).status_code == 401
 
 
+async def test_variant_pipeline_inherits_and_overrides_processes_without_mutating_base(
+    confirmation_http,
+) -> None:
+    from app.modules.catalog.models import CatalogProduct, CatalogVariant
+
+    client, factory = confirmation_http
+    auth, _ = await _owner(client, factory)
+    async with factory.begin() as session:
+        product = CatalogProduct(name="Tarjetas de prueba", product_type="sellable")
+        other = CatalogProduct(name="Otro producto", product_type="sellable")
+        session.add_all([product, other])
+        await session.flush()
+        plain = CatalogVariant(product_id=product.id, sku="TAR-44", name="4x4 sin acabado")
+        holographic = CatalogVariant(product_id=product.id, sku="TAR-HOLO", name="4x4 holográfica")
+        unrelated = CatalogVariant(product_id=other.id, sku="OTRO", name="Otra variante")
+        session.add_all([plain, holographic, unrelated])
+        await session.flush()
+        path = f"/api/v1/catalog/products/{product.id}/production-pipeline"
+        plain_path = f"{path}?variant_id={plain.id}"
+        holo_path = f"{path}?variant_id={holographic.id}"
+        foreign_path = f"{path}?variant_id={unrelated.id}"
+
+    workflows = "/api/v1/workflow-templates"
+    ids = []
+    for name in ("Impresión", "Laminado"):
+        template = await client.post(workflows, json={"name": name}, headers=auth)
+        assert template.status_code == 201, template.text
+        version = await client.post(
+            f"{workflows}/{template.json()['id']}/versions",
+            json={
+                "steps": [
+                    {"key": "preparar", "name": "Preparar"},
+                    {"key": "acabado", "name": "Revisar acabado", "enabled_by_default": False},
+                ],
+                "transitions": [{"from_step": "preparar", "to_step": "acabado"}],
+            },
+            headers=auth,
+        )
+        assert version.status_code == 201, version.text
+        ids.append(version.json()["id"])
+
+    base = await client.post(path, json={"workflow_version_ids": ids}, headers=auth)
+    assert base.status_code == 201
+    inherited = (await client.get(plain_path, headers=auth)).json()
+    assert inherited["inherited"] is True
+    assert inherited["processes"][0]["steps"][1]["enabled"] is False
+
+    processes = [
+        {"workflow_version_id": ids[0], "step_overrides": {"acabado": True}},
+        {"workflow_version_id": ids[1], "enabled": False},
+    ]
+    customized = await client.post(plain_path, json={"processes": processes}, headers=auth)
+    assert customized.status_code == 201, customized.text
+    snapshot = customized.json()
+    assert snapshot["version"] == 1 and snapshot["inherited"] is False
+    assert snapshot["processes"][0]["steps"][1]["enabled"] is True
+    assert snapshot["processes"][1]["enabled"] is False
+    assert (await client.get(plain_path, headers=auth)).json() == snapshot
+    assert (await client.get(holo_path, headers=auth)).json() == inherited
+    assert (await client.get(path, headers=auth)).json() == base.json()
+
+    processes[1]["enabled"] = True
+    newest = await client.post(plain_path, json={"processes": processes}, headers=auth)
+    assert newest.status_code == 201 and newest.json()["version"] == 2
+    assert (await client.get(f"{plain_path}&version=1", headers=auth)).json() == snapshot
+    assert (await client.get(foreign_path, headers=auth)).status_code == 404
+    assert (
+        await client.post(foreign_path, json={"processes": processes}, headers=auth)
+    ).status_code == 404
+    processes[0]["step_overrides"] = {"inexistente": False}
+    invalid = await client.post(plain_path, json={"processes": processes}, headers=auth)
+    assert invalid.status_code == 422
+    assert (await client.get(plain_path, headers=auth)).json() == newest.json()
+
+
 async def test_confirmation_auth_and_does_not_run_in_production(confirmation_http) -> None:
     from app.core.config import Settings
 

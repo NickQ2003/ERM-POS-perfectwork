@@ -5,7 +5,18 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, UniqueConstraint, func
+from sqlalchemy import (
+    JSON,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+    func,
+    text,
+    true,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, UUIDPrimaryKeyMixin
@@ -44,10 +55,26 @@ class WorkflowVersion(UUIDPrimaryKeyMixin, Base):
 class ProductPipelineVersion(UUIDPrimaryKeyMixin, Base):
     __tablename__ = "product_pipeline_versions"
     __table_args__ = (
-        UniqueConstraint("product_id", "version", name="uq_product_pipeline_version"),
+        Index(
+            "uq_product_pipeline_base_version",
+            "product_id",
+            "version",
+            unique=True,
+            postgresql_where=text("variant_id IS NULL"),
+            sqlite_where=text("variant_id IS NULL"),
+        ),
+        Index(
+            "uq_product_pipeline_variant_version",
+            "variant_id",
+            "version",
+            unique=True,
+            postgresql_where=text("variant_id IS NOT NULL"),
+            sqlite_where=text("variant_id IS NOT NULL"),
+        ),
     )
 
     product_id: Mapped[UUID] = mapped_column(ForeignKey("catalog_products.id"))
+    variant_id: Mapped[UUID | None] = mapped_column(ForeignKey("catalog_variants.id"))
     version: Mapped[int] = mapped_column(Integer)
     created_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -61,3 +88,5 @@ class ProductPipelineProcess(Base):
     )
     position: Mapped[int] = mapped_column(primary_key=True)
     workflow_version_id: Mapped[UUID] = mapped_column(ForeignKey("workflow_versions.id"))
+    enabled: Mapped[bool] = mapped_column(server_default=true())
+    step_overrides: Mapped[dict[str, bool]] = mapped_column(JSON, server_default=text("'{}'"))

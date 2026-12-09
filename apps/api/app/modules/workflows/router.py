@@ -65,7 +65,7 @@ async def create_template(
         name=payload.name, description=payload.description, owner_user_id=actor.id
     )
     session.add(template)
-    await session.flush()
+    await session.commit()
     return template
 
 
@@ -111,7 +111,7 @@ async def create_version(
         created_by=actor.id,
     )
     session.add(version)
-    await session.flush()
+    await session.commit()
     return version
 
 

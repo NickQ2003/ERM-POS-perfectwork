@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 
 class WorkflowStepInput(BaseModel):
@@ -11,6 +11,7 @@ class WorkflowStepInput(BaseModel):
     key: str = Field(min_length=1, max_length=80, pattern=r"^[a-zA-Z0-9_-]+$")
     name: str = Field(min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=500)
+    enabled_by_default: StrictBool = True
 
 
 class WorkflowTransitionInput(BaseModel):
