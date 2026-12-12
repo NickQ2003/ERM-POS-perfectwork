@@ -24,7 +24,9 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
   web:
-    build: ./apps/web
+    build:
+      context: ./apps/web
+      target: ${WEB_TARGET:-canvas}
     depends_on:
       - api
     ports:

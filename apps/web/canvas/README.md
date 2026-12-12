@@ -1,0 +1,51 @@
+# NEXUS ERP · Demo UX/UI V2
+
+Prototipo funcional autónomo para evaluar la experiencia administrativa multempresa de PerfectWork y Supercupos. Basado en `UX_UI_FUNCTIONAL_CONTEXT.md` (corte db0371b del 10 de diciembre de 2026) y el árbol de rutas del ZIP original `apps/web`. No es una compilación de React ni una aplicación conectada al backend. No requiere instalar dependencias para abrir la demo.
+
+## Abrir y probar
+
+1. Abra [Canvas en Docker](http://127.0.0.1:5173/app) con el Compose del repositorio, o ejecute `python3 build.py` en este directorio y abra `NEXUS_Demo.html` en Chrome, Chromium, Edge o Firefox. El archivo contiene CSS y JavaScript, sin dependencias externas.
+2. La sesión inicial es propietario global. Cambie la empresa desde el encabezado.
+3. `Cambiar sesión` permite seleccionar una cuenta ficticia y una sede asignada. No use datos ni credenciales reales.
+4. `Guía de prueba` contiene un recorrido sugerido. `Reiniciar demo` restaura los datos originales.
+5. El estado se conserva localmente con `localStorage` si el navegador lo permite. Si se bloquea o se supera su capacidad, el estado queda en memoria durante la sesión y se muestra un aviso. No hay sincronización entre usuarios ni pestañas.
+
+### Recorrido comercial de referencia (datos iniciales)
+- Propietario: catalogue las tarjetas de presentación (`DEMO-TAR-001`) con $12.500 COP PerfectWork y $10.000 COP Supercupos por pack, inventario inicial 100 en almacén central (20 en almacén auxiliar independiente).
+- Andrea: sesión POS de PerfectWork; apertura $50.000; agregue dos packs, cotice $25.000 y confirme. Stock físico 100, reservado 2, disponible 98. Registre abonos de $10.000 y $15.000 y entregue. Físico 98, reservado 0. Cierre $75.000, diferencia cero.
+- Mateo: sesión POS de Supercupos (asignado como cajero), verá el stock disponible 98 y un precio diferente, sin acceso al pedido ni la caja de PerfectWork. También tiene asignación de supervisor en PerfectWork.
+- Laura: lectura de caja administrativa de PerfectWork. Camila: lectura de usuarios y roles. El owner tiene acceso POS solo a Supercupos en los datos de ejemplo.
+- Propietario: catálogo, clientes, borradores administrativos, inventario, configuración de fabricación, cajas administrativas, empresas/sedes, roles y auditoría. Puede registrar datos ficticios y cambiar asignaciones.
+
+## Qué está implementado en la demo
+
+- Layout responsive, menú según permisos, cambio de contexto comercial, dashboard calculado sobre datos locales.
+- Catálogo global: alta y edición de datos, baja, variantes, categorías, definiciones de atributos, imágenes privadas locales, historial de precios y publicación por empresa/canal, stock y configuración por SKU.
+- Directorio de clientes y borradores multilínea administrativos sin reserva ni cobro.
+- Inventario por titular/ubicación/SKU, movimientos, Kardex, reservas y liberación manual, consulta de reservas consumidas.
+- Plantillas versionadas, rutas base y propias por variante, selección de versión, orden y activación de procesos/pasos, versiones BOM y cálculo teórico.
+- Caja administrativa por empresa, caja POS por sede, carrito multilínea, borrador, cotización, confirmación atómica local, abonos, entrega, cierre y diferencia.
+- Alta de empresas, titulares, ubicaciones y sedes, roles delegados, cuentas ficticias, asignación y revocación de perfiles POS, auditoría local.
+
+## Pruebas ejecutadas
+
+- `node test_model.js` — 46 comprobaciones aprobadas, 0 fallidas.
+- `python test_browser.py` — 17 comprobaciones aprobadas, 0 fallidas (16 recorridos + comprobación de errores JavaScript no capturados). Chromium con Playwright, a 1440 px y 390 px (esta última para navegación y dashboard). El entorno impide navegación directa a archivos/URLs, por lo que se cargó el HTML exacto con `page.set_content` y un adaptador de almacenamiento en memoria. No se validó persistencia real entre recargas, otros navegadores, accesibilidad exhaustiva ni rendimiento.
+- El ZIP original incluye los registros `model-results.txt`, `browser-results.txt` y `canvas-results.txt`.
+- Para reproducir las pruebas de navegador se necesita Python, Playwright y Chromium. Ajuste `executable_path` de `test_browser.py` a la instalación local si no existe `/usr/bin/chromium`.
+- `python build.py` regenera el HTML a partir de `model.js`, `app.js` y `style.css`.
+
+## Decisiones y límites
+
+- Los colores, nombres de cuentas, empresas adicionales permitidas y ejemplos son decisiones del prototipo; no representan un manual de marca o datos reales. Las dos sedes iniciales son ficticias.
+- Los controles de acceso y las operaciones son una simulación en JavaScript. No constituyen una frontera de seguridad real, autenticación, autorización servidor ni persistencia transaccional concurrente. No se ha conectado `/api/v1`, no se ha modificado el repo remoto ni se han ejecutado las suites React/API originales. La exportación de frontend es anterior al corte funcional; el documento define el comportamiento actual de referencia.
+- Caja administrativa y POS no se mezclan; web solo representa un canal de oferta/borrador. El circuito POS de referencia es experimental en entorno test, no está aprobado para dinero real.
+- No se implementan taller operativo, órdenes de fabricación, checkout web, facturación DIAN, pasarela, devolución/reembolso, compras, nómina ni transferencias atómicas, porque el documento no establece esos contratos. No hay fabricación automática por guardar BOM o ruta.
+- Guardarraíles propuestos: impedir liberación manual de reservas de venta y cambios de origen de stock cuando hay pedidos confirmados pendientes o caja abierta; se necesita aprobación e implementación equivalente en backend. La lectura de reservas consumidas es una extensión local (la API administrativa actual no la expone). El dashboard calcula indicadores locales; no hay API de agregados. El rol de identidad con ámbito solo de empresa no muestra listados globales; la experiencia de permisos por empresa requiere confirmar los contratos reales.
+- El modelo permite solapar vigencias, pero impide cotizar si no hay precio único positivo. No incorpora edición destructiva de vigencias ni cancelación/expiración inexistentes. Los movimientos son locales y no se prueban reintentos HTTP, idempotencia real ni concurrencia.
+- La interfaz de imágenes incluye validación de tipo/tamaño y decodificación; no se ejecutó una batería de pruebas de archivos. Esta demo no cubre todas las variantes de CRUD, validaciones y errores del backend original. No es certificación de producción.
+
+## V2.1 — Canvas de fabricación
+Desde Fabricación, `Abrir canvas` edita etapas y transiciones de la plantilla seleccionada. `Editar ruta en canvas` compone procesos por producto o SKU, fija versiones y permite omitir procesos o etapas. Las flechas de una ruta representan orden, no transiciones de ejecución. Arrastra nodos, usa zoom, organiza el lienzo o reordena con los botones del inspector. Guardar crea versiones/revisiones mediante el mismo motor de reglas; cancelar no escribe. Las posiciones libres del canvas de plantillas son temporales, no se almacenan en el modelo. Los editores de formulario siguen disponibles. No ejecuta órdenes ni consume materiales.
+
+Pruebas reproducibles: `python build.py`, `node test_model.js`, `python test_browser.py`, `python test_canvas.py` (Chromium y Playwright). Resultados: 46 comprobaciones de lógica, 17 comprobaciones de navegador preexistentes y 8 comprobaciones específicas de canvas, todas aprobadas. Pruebas con almacenamiento simulado en navegador, sin API real.

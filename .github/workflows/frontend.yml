@@ -17,6 +17,8 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
+      - run: node canvas/test_model.js
+      - run: python3 canvas/build.py
       - run: npm ci
       - run: npm run check
       - run: npm run format:check

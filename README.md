@@ -4,7 +4,7 @@ Monorepo con la fundación técnica, algunos flujos parciales/experimentales y l
 
 ## Fundación implementada en el código
 
-- **Frontend** (`apps/web`): React 19, TypeScript y Vite; incluye login conectado a la API y pantallas de identidad, catálogo, inventario y flujos borrador. Workflows/BOM y caja son experimentales; no asumir que los módulos están aprobados para operación.
+- **Frontend predeterminado** (`apps/web/canvas`): prototipo UX con datos ficticios guardados en el navegador, sin conexión a la API. El [frontend React integrado](apps/web/README.md) sigue disponible como target Docker `integrated`.
 - **Backend** (`apps/api`): FastAPI, SQLAlchemy 2, Alembic y PostgreSQL vía `asyncpg`; incluye identidad/RBAC parcial, catálogo, inventario, pedidos borrador, workflows/BOM experimentales y caja experimental. El alcance y las brechas actuales están en [docs/estado.md](docs/estado.md).
 - **Compose raíz** (`compose.yaml`): PostgreSQL 16, API en `127.0.0.1:8000` y frontend en `127.0.0.1:5173`. La API espera a que la base esté saludable y su entrypoint aplica migraciones automáticamente al iniciar (salvo `RUN_MIGRATIONS=false`).
 
@@ -25,11 +25,11 @@ La configuración de ejemplo es solo para desarrollo; no usar sus credenciales c
 
 El Compose raíz requiere `APP_LOGIN_RATE_LIMIT_SECRET` en `.env`; el `.env.example` raíz trae un placeholder solo para desarrollo local. El arranque aplica migraciones, pero **no crea un owner**. El seed se ejecuta aparte con `APP_DATABASE_URL`, `APP_OWNER_EMAIL` y `APP_OWNER_PASSWORD` configurados: desde `apps/api`, ejecuta `python -m app.modules.identity.seed_owner`. No reutilices el placeholder ni credenciales de ejemplo con datos reales.
 
-Para la demo aislada de PerfectWork · Supercupos, consulta la [guía de pruebas manuales en Docker](docs/pruebas-demo-docker.md).
+El Compose abre [Canvas](http://127.0.0.1:5173/app) por defecto. Para probar la consola conectada al backend, usa `WEB_TARGET=integrated docker compose up --build` y sigue la [guía de pruebas manuales en Docker](docs/pruebas-demo-docker.md).
 
 ## Desarrollo y verificaciones locales
 
-Frontend:
+Frontend integrado (React):
 
 ```bash
 cd apps/web
@@ -50,7 +50,7 @@ uvicorn app.main:app --reload          # requiere configurar DATABASE_URL para a
 pytest
 ```
 
-La imagen Compose publica la documentación OpenAPI en `http://localhost:8000/docs`. El frontend es una app shell y todavía no integra las llamadas a la API.
+La API publica la documentación OpenAPI en `http://localhost:8000/docs`. Solo el frontend `integrated` reenvía `/api/v1` al backend.
 
 ## Prompts y planificación
 

@@ -1,5 +1,11 @@
 # Frontend — AdminGranFormato (PerfectWork / Supercupos)
 
+El frontend Docker predeterminado es [Canvas](canvas/README.md), la demostración
+autónoma suministrada para evaluar UX. No necesita inicio de sesión real y sus
+datos viven en el navegador. El código React de `src/` se conserva como
+alternativa conectada a la API: `WEB_TARGET=integrated docker compose up --build`
+desde la raíz. Las secciones de Sprint 1 de abajo corresponden a la fundación histórica.
+
 Consola administrativa del MVP. Este paquete implementa la **fundación frontend del Sprint 1**
 (`CONTEXT/01_SPRINT_1_FUNDACION.md`): React + TypeScript sobre Vite, shell de interfaz con rutas,
 pruebas y Dockerfile.
@@ -71,7 +77,7 @@ sin aprobación explícita y un cambio de seguridad revisado.
 ## Docker
 
 ```bash
-docker build -t admin-gran-formato-web apps/web
+docker build --target integrated -t admin-gran-formato-web apps/web
 docker run --rm -p 5173:5173 admin-gran-formato-web   # puerto publicado por compose.yaml
 docker run --rm -p 8080:8080 admin-gran-formato-web   # puerto alternativo
 ```
@@ -83,13 +89,14 @@ docker run --rm -p 8080:8080 admin-gran-formato-web   # puerto alternativo
 - Variable de build opcional: `--build-arg VITE_API_BASE_URL=/api/v1`; no usar URLs de red internas
   (`http://api:8000`) ni endpoints cross-origin. Configure el reverse proxy para enrutar `/api/v1`.
 
-Ejemplo de fragmento para el `docker-compose.yml` de la raíz:
+Ejemplo de configuración para un despliegue del frontend integrado:
 
 ```yaml
 services:
   frontend:
     build:
       context: ./apps/web
+      target: integrated
       args:
         VITE_API_BASE_URL: /api/v1
     ports:
