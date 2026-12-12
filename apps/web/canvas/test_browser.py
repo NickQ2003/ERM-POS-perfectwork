@@ -60,8 +60,29 @@ with sync_playwright() as p:
   nav('companies');click('location.add');fill('name','Ubicación QA');submit();expect(page.locator('main')).to_contain_text('Ubicación QA');nav('identity');click('identityTab','assignments');click('assignment.set');choose('user','u1');choose('site','s2');choose('profile','supervisor');submit();expect(page.locator('main')).to_contain_text('supervisor');login('u1','s2');expect(page.locator('.sidebarfoot')).to_contain_text('Supervisor POS');login('u0');nav('identity');click('identityTab','assignments');click('assignment.revoke','u1|s2');submit();click('login',where=page.locator('.top'));choose('loginUser','u1');assert page.locator('dialog [name=loginSite] option[value=s2]').count()==0;page.locator('dialog [data-close]').first.click()
  test('Alta ubicación, asignación y revocación POS',t12)
  def extra1():
-  nav('manufacturing');click('template.add');fill('name','Acabado QA');submit();click('template.version');fill('steps','a | Preparar | sí\nb | Acabar | sí');fill('links','a > b');submit();expect(page.locator('main')).to_contain_text('Acabado QA');click('bom.edit');submit();expect(page.locator('main [name=bomVersion]')).to_have_value('2')
- test('Alta de plantilla, versión y nueva BOM sellada',extra1)
+   nav('manufacturing');click('template.add');fill('name','Almanaques');submit();click('template.version')
+   editor=page.locator('dialog')
+   expect(editor.locator('.cv-node')).to_have_count(1)
+   expect(editor.locator('textarea')).to_have_count(0)
+   editor.locator('[data-cv-field=name]').fill('Preparar diseño')
+   editor.get_by_role('button',name='Agregar etapa').click()
+   editor.locator('[data-cv-field=name]').fill('Impresión')
+   editor.get_by_label('Activa por defecto').uncheck()
+   editor.locator('.cv-node').first.click()
+   connect=editor.get_by_role('button',name='Agregar transición')
+   expect(connect).to_be_disabled()
+   editor.get_by_label('Etapa de destino').select_option(label='Impresión')
+   connect.click()
+   expect(editor.locator('.cv-lines path[marker-end]')).to_have_count(1)
+   expect(editor.locator('.cv-edge-list')).to_contain_text('Impresión')
+   expect(editor.get_by_label('Etapa de destino').locator('option',has_text='Impresión')).to_have_count(0)
+   submit()
+   version=next(t for t in state()['templates'] if t['name']=='Almanaques')['versions'][0]
+   assert [(s['name'],s['enabled']) for s in version['steps']]==[('Preparar diseño',True),('Impresión',False)]
+   assert version['links']==[[s['key'] for s in version['steps']]]
+   expect(page.locator('main')).to_contain_text('Preparar diseño → Impresión')
+   click('bom.edit');submit();expect(page.locator('main [name=bomVersion]')).to_have_value('2')
+ test('Primera versión visual de una plantilla y nueva BOM sellada',extra1)
  def extra2():
   nav('identity');click('identityTab','roles');click('role.add');fill('name','Lector global QA');page.locator('dialog [name=perm2]').check();choose('scope2','*');submit();rid=state()['roles'][-1]['id'];click('identityTab','users');click('user.add');fill('name','Cuenta QA');fill('email','qa@demo.local');choose('role',rid);submit();uid=state()['users'][-1]['id'];login(uid);nav('adminCash');expect(page.locator('main table').first).to_contain_text('Supercupos');assert page.locator('main button[data-action="adminCash.open"]').count()==0;login('u0')
  test('Crear rol y cuenta, aplicar permisos de lectura',extra2)
