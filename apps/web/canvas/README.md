@@ -5,8 +5,8 @@ Prototipo funcional autónomo para evaluar la experiencia administrativa multemp
 ## Abrir y probar
 
 1. Abra [Canvas en Docker](http://127.0.0.1:5173/app) con el Compose del repositorio, o ejecute `python3 build.py` en este directorio y abra `NEXUS_Demo.html` en Chrome, Chromium, Edge o Firefox. El archivo contiene CSS y JavaScript, sin dependencias externas.
-2. La sesión inicial es propietario global. Cambie la empresa desde el encabezado.
-3. `Cambiar sesión` permite seleccionar una cuenta ficticia y una sede asignada. No use datos ni credenciales reales.
+2. Elija un perfil de demo para completar la cuenta y el espacio, y pulse **Ingresar a la demo**. Elija **Propietario global** para configurar catálogo, inventario y fabricación. Los accesos `/login` y `/pos` muestran solo los perfiles de consola y de punto de venta, respectivamente.
+3. **Cambiar perfil** permite alternar entre administración, cajero, supervisor y los perfiles de consulta. Cada uno ve sus módulos y acciones. El perfil se conserva al recargar la misma pestaña; **Salir del perfil** vuelve a la selección.
 4. `Guía de prueba` contiene un recorrido sugerido. `Reiniciar demo` restaura los datos originales.
 5. El estado se conserva localmente con `localStorage` si el navegador lo permite. Si se bloquea o se supera su capacidad, el estado queda en memoria durante la sesión y se muestra un aviso. No hay sincronización entre usuarios ni pestañas.
 

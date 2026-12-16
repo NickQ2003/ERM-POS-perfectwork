@@ -8,6 +8,7 @@ with sync_playwright() as p:
  def cv(a):page.locator(f'button[data-cv="{a}"]').click()
  def state():return page.evaluate("JSON.parse(localStorage.getItem('nexus-demo-v2'))")
  def save():page.locator('dialog [type=submit]').click();expect(page.locator('dialog')).not_to_be_visible()
+ page.locator('#loginForm [type=submit]').click()
  page.locator('aside [data-id=manufacturing]').click();act('template.version');expect(page.locator('.cv-node').first).to_be_visible();before=page.locator('.cv-node').count();cv('add');page.locator('[data-cv-field=name]').fill('Control de calidad');page.locator('[data-cv-field=name]').press('Tab');expect(page.locator('.cv-node').last).to_contain_text('Control de calidad');print('PASS agregar y editar etapa')
  cv('connect');page.locator('.cv-node').first.click();expect(page.locator('#cvMessage')).to_have_text('Transición agregada.');print('PASS conexión interactiva')
  node=page.locator('.cv-node').last;box=node.bounding_box();page.mouse.move(box['x']+50,box['y']+35);page.mouse.down();page.mouse.move(box['x']+80,box['y']+105,steps=8);page.mouse.up();assert node.bounding_box()['y']>box['y']+30;print('PASS arrastrar nodo')

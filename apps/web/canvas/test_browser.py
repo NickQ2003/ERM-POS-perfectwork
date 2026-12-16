@@ -17,11 +17,15 @@ with sync_playwright() as p:
  def choose(n,v):page.locator(f'dialog [name="{n}"]').select_option(v)
  def submit():page.locator('dialog [type=submit]').click();expect(page.locator('dialog')).not_to_be_visible()
  def login(u,site=''):
-  click('login',where=page.locator('.top'));choose('loginUser',u);choose('loginSite',site);submit()
+   click('login',where=page.locator('.top'));choose('loginUser',u);choose('loginSite',site);submit()
  def state():return page.evaluate("JSON.parse(localStorage.getItem('nexus-demo-v2'))")
  def test(n,fn):
   try:fn();results.append(('PASS',n));print('PASS',n,flush=True)
   except Exception as e:results.append(('FAIL',n));print('FAIL',n,str(e)[:900],flush=True);page.screenshot(path=str(HTML.parent/'browser-failure.png'));raise
+ expect(page.get_by_role('heading',name='Elige tu perfil de demo')).to_be_visible()
+ page.locator('[data-login-preset][data-user="u0"][data-site=""]').click()
+ expect(page.locator('[name=loginUser]')).to_have_value('u0')
+ page.locator('#loginForm [type=submit]').click()
  def t1():
   expect(page.locator('h1')).to_have_text('Centro de operaciones');assert page.locator('aside .nav').count()==10
   page.locator('#context').select_option('sc');expect(page.locator('.eyebrow').first).to_have_text('Supercupos');nav('orders');expect(page.locator('main table')).to_contain_text('Supercupos');expect(page.locator('main table')).not_to_contain_text('PerfectWork');page.locator('#context').select_option('*')
@@ -42,7 +46,8 @@ with sync_playwright() as p:
   nav('manufacturing');page.locator('[name=fabSku]').select_option('DEMO-PEN-001');expect(page.locator('main')).to_contain_text('Hereda ruta base');click('route.edit');page.locator('dialog .routeEdit').first.locator('[name=enabled]').uncheck();submit();expect(page.locator('main')).to_contain_text('Ruta propia');page.locator('[name=bomQty]').fill('3');expect(page.locator('#bomResult')).to_contain_text('3,3');page.screenshot(path=str(HTML.parent/'nexus-manufacturing.png'),full_page=True)
  test('Fabricación: revisión por SKU y cálculo BOM',t6)
  def t7():
-  nav('adminCash');click('adminCash.open','pw');fill('amount',50000);submit();expect(page.locator('main')).to_contain_text('Abierta');login('u3');assert page.locator('aside .nav').count()==2;nav('adminCash');expect(page.locator('main')).to_contain_text('PerfectWork');expect(page.locator('main table').first).not_to_contain_text('Supercupos');assert page.locator('main button[data-action="adminCash.close"]').count()==0
+   nav('adminCash');click('adminCash.open','pw');fill('amount',50000);submit();expect(page.locator('main')).to_contain_text('Abierta');login('u3');assert page.locator('aside .nav').count()==2;nav('adminCash');expect(page.locator('main')).to_contain_text('PerfectWork');expect(page.locator('main table').first).not_to_contain_text('Supercupos');assert page.locator('main button[data-action="adminCash.close"]').count()==0
+   expect(page.get_by_role('columnheader',name='Acción',exact=True)).to_have_count(0)
  test('Caja administrativa y lector limitado',t7)
  def t8():
   login('u4');nav('identity');expect(page.locator('main')).to_contain_text('Cuentas');assert page.locator('main button[data-action="user.add"]').count()==0;click('identityTab','roles');expect(page.locator('main')).to_contain_text('Roles delegados');assert page.locator('main button[data-action="role.add"]').count()==0
@@ -54,10 +59,18 @@ with sync_playwright() as p:
   o=next(x for x in state()['orders'] if x['site']=='s1');oid=o['id'];click('posOrder',oid);fill('amount',25001);page.locator('dialog [type=submit]').click();expect(page.locator('#modalError')).to_contain_text('no superar el saldo');fill('amount',10000);submit();click('posOrder',oid);fill('amount',15000);submit();click('posOrder',oid);expect(page.locator('dialog')).to_contain_text('Saldo cero');submit();expect(page.locator('main')).to_contain_text('Entregado');nav('posCash');click('posCash.close');expect(page.locator('dialog [name=amount]')).to_have_value('75000');submit();assert state()['posCash'][-1]['difference']==0
  test('POS: sobrepago, abonos, entrega, cierre',t10)
  def t11():
-  login('u2','s2');nav('posOrders');expect(page.locator('main')).not_to_contain_text('POS-');nav('sale');expect(page.locator('main')).to_contain_text('103 disp.');assert 'Supercupos' in page.locator('.top').inner_text();login('u0');nav('inventory');assert state()['balances'][0]['physical']==103;expect(page.locator('main')).to_contain_text('Consumida')
+   click('login',where=page.locator('.top'))
+   page.locator('dialog [data-login-preset][data-user="u2"][data-site="s2"]').click()
+   expect(page.locator('dialog [name=loginSite]')).to_have_value('s2')
+   submit()
+   expect(page.locator('.sidebar')).not_to_contain_text('Fabricación')
+   expect(page.locator('main button[data-action=reset]')).to_have_count(0)
+   nav('posOrders');expect(page.locator('main')).not_to_contain_text('POS-');nav('sale');expect(page.locator('main')).to_contain_text('103 disp.');assert 'Supercupos' in page.locator('.top').inner_text();login('u0');nav('inventory');assert state()['balances'][0]['physical']==103;expect(page.locator('main')).to_contain_text('Consumida')
  test('Aislamiento sede y stock compartido',t11)
  def t12():
-  nav('companies');click('location.add');fill('name','Ubicación QA');submit();expect(page.locator('main')).to_contain_text('Ubicación QA');nav('identity');click('identityTab','assignments');click('assignment.set');choose('user','u1');choose('site','s2');choose('profile','supervisor');submit();expect(page.locator('main')).to_contain_text('supervisor');login('u1','s2');expect(page.locator('.sidebarfoot')).to_contain_text('Supervisor POS');login('u0');nav('identity');click('identityTab','assignments');click('assignment.revoke','u1|s2');submit();click('login',where=page.locator('.top'));choose('loginUser','u1');assert page.locator('dialog [name=loginSite] option[value=s2]').count()==0;page.locator('dialog [data-close]').first.click()
+   nav('companies');click('location.add');fill('name','Ubicación QA');submit();expect(page.locator('main')).to_contain_text('Ubicación QA');nav('identity');click('identityTab','assignments');click('assignment.set');choose('user','u1');choose('site','s2');choose('profile','supervisor');submit();expect(page.locator('main')).to_contain_text('Supervisor');login('u1','s2');expect(page.locator('.sidebarfoot')).to_contain_text('Supervisor POS');login('u0');nav('identity');click('identityTab','assignments');click('assignment.revoke','u1|s2');submit();click('login',where=page.locator('.top'));choose('loginUser','u1');assert page.locator('dialog [name=loginSite] option[value=s2]').count()==0
+   expect(page.locator('dialog [data-login-preset][data-user="u1"][data-site="s2"]')).to_have_count(0)
+   page.locator('dialog [data-close]').first.click()
  test('Alta ubicación, asignación y revocación POS',t12)
  def extra1():
    nav('manufacturing');click('template.add');fill('name','Almanaques');submit();click('template.version')
