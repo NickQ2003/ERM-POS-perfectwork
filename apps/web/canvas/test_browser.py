@@ -43,7 +43,24 @@ with sync_playwright() as p:
   nav('inventory');click('reserve');fill('qty',3);fill('ref','QA reserva');submit();expect(page.locator('main')).to_contain_text('QA reserva');rid=state()['reservations'][-1]['id'];click('release',rid);submit();expect(page.locator('main')).to_contain_text('Liberada');click('movement');fill('qty',5);fill('reason','QA recepción');submit();assert next(x for x in state()['balances'] if x['sku']=='DEMO-TAR-001' and x['loc']=='l1')['physical']==105
  test('Inventario: reserva, liberación y Kardex',t5)
  def t6():
-  nav('manufacturing');page.locator('[name=fabSku]').select_option('DEMO-PEN-001');expect(page.locator('main')).to_contain_text('Hereda ruta base');click('route.edit');page.locator('dialog .routeEdit').first.locator('[name=enabled]').uncheck();submit();expect(page.locator('main')).to_contain_text('Ruta propia');page.locator('[name=bomQty]').fill('3');expect(page.locator('#bomResult')).to_contain_text('3,3');page.screenshot(path=str(HTML.parent/'nexus-manufacturing.png'),full_page=True)
+   nav('manufacturing')
+   product_search=page.get_by_label('Buscar producto por nombre o SKU')
+   product_search.fill('pendon')
+   expect(page.get_by_role('table',name='Productos').get_by_role('row')).to_have_count(2)
+   click('fab.product','p2')
+   page.get_by_label('Buscar variante por nombre o SKU').fill('DEMO-PEN-001')
+   click('fab.sku','DEMO-PEN-001')
+   expect(page.locator('main')).to_contain_text('Hereda ruta base')
+   template_search=page.get_by_label('Buscar plantilla por nombre')
+   template_search.fill('no existe')
+   expect(page.get_by_role('table',name='Plantillas').get_by_role('cell',name='No hay coincidencias.',exact=True)).to_be_visible()
+   template_search.fill('preparacion')
+   expect(page.get_by_role('table',name='Plantillas').get_by_role('row')).to_have_count(2)
+   click('fab.template','w1')
+   click('route.edit');page.locator('dialog .routeEdit').first.locator('[name=enabled]').uncheck();submit()
+   expect(page.locator('main')).to_contain_text('Ruta propia')
+   page.locator('[name=bomQty]').fill('3');expect(page.locator('#bomResult')).to_contain_text('3,3')
+   page.screenshot(path=str(HTML.parent/'nexus-manufacturing.png'),full_page=True)
  test('Fabricación: revisión por SKU y cálculo BOM',t6)
  def t7():
    nav('adminCash');click('adminCash.open','pw');fill('amount',50000);submit();expect(page.locator('main')).to_contain_text('Abierta');login('u3');assert page.locator('aside .nav').count()==2;nav('adminCash');expect(page.locator('main')).to_contain_text('PerfectWork');expect(page.locator('main table').first).not_to_contain_text('Supercupos');assert page.locator('main button[data-action="adminCash.close"]').count()==0
@@ -87,7 +104,7 @@ with sync_playwright() as p:
    assert [len(g['keys']) for g in version['groups']]==[1,6]
    assert version['links']==[[version['steps'][0]['key'],s['key']] for s in version['steps'][1:]]
    expect(page.locator('main')).to_contain_text('Preparar diseño → Impresión (6 variantes)')
-   click('bom.edit');submit();expect(page.locator('main [name=bomVersion]')).to_have_value('2')
+   click('bom.edit');submit();expect(page.get_by_text('Versiones de la receta · v2',exact=True)).to_be_visible()
  test('Primera versión visual de una plantilla y nueva BOM sellada',extra1)
  def extra2():
   nav('identity');click('identityTab','roles');click('role.add');fill('name','Lector global QA');page.locator('dialog [name=perm2]').check();choose('scope2','*');submit();rid=state()['roles'][-1]['id'];click('identityTab','users');click('user.add');fill('name','Cuenta QA');fill('email','qa@demo.local');choose('role',rid);submit();uid=state()['users'][-1]['id'];login(uid);nav('adminCash');expect(page.locator('main table').first).to_contain_text('Supercupos');assert page.locator('main button[data-action="adminCash.open"]').count()==0;login('u0')
@@ -96,7 +113,11 @@ with sync_playwright() as p:
   login('u2','s2');nav('posCash');click('posCash.open');fill('amount',0);submit();nav('sale');click('cart.add','DEMO-TAR-001');click('cart.add','DEMO-TAR-002');page.locator('[data-cartqty=DEMO-TAR-001]').fill('3');click('pos.quote');expect(page.locator('main')).to_contain_text('Cotización revisada');click('pos.confirm');o=next(x for x in state()['orders'] if x['site']=='s2');assert o['total']==4200000 and len(o['items'])==2;login('u0')
  test('POS multirenglón y cambio directo de cantidad',extra3)
  def t13():
-  nav('audit');expect(page.locator('main')).to_contain_text('pos.deliver');page.set_viewport_size({'width':390,'height':844});expect(page.locator('.mobile').first).to_be_visible();assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth');click('menu',where=page.locator('.top'));nav('home');expect(page.locator('h1')).to_have_text('Centro de operaciones');assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth');page.screenshot(path=str(HTML.parent/'nexus-mobile.png'),full_page=True)
+   nav('audit');expect(page.locator('main')).to_contain_text('pos.deliver');page.set_viewport_size({'width':390,'height':844});expect(page.locator('.mobile').first).to_be_visible();assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+   click('menu',where=page.locator('.top'));nav('manufacturing')
+   expect(page.get_by_role('table',name='Productos')).to_be_visible()
+   assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+   click('menu',where=page.locator('.top'));nav('home');expect(page.locator('h1')).to_have_text('Centro de operaciones');assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth');page.screenshot(path=str(HTML.parent/'nexus-mobile.png'),full_page=True)
  test('Auditoría y navegación móvil 390 px',t13)
  assert not errors,errors
  print('PASS Sin errores JavaScript no capturados',flush=True);results.append(('PASS','Sin errores JavaScript no capturados'))

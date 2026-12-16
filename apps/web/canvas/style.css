@@ -142,3 +142,25 @@ dialog.cv-dialog{width:min(1180px,calc(100vw - 20px));max-height:94vh}.cv-dialog
 .stage-switch input:disabled + span { opacity: .55; }
 .cv-route.cv-workspace, .cv-route .cv-scroll { min-height: 132px; }
 .cv-route .cv-scroll { max-height: 210px; }
+.fab-scope {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.fab-scope h3 { margin: 0 0 8px; }
+.fab-picker { min-width: 0; }
+.fab-picker [hidden] { display: none; }
+.fab-picker .fab-search { margin: 0 0 8px; }
+.fab-picker .tablewrap { max-height: 300px; overflow: auto; }
+.fab-picker th { position: sticky; top: 0; background: #f4f7f5; z-index: 1; }
+.fab-picker .selected-row { background: #ecf6ef; }
+.fab-picker [aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.fab-details { margin: 10px 0; }
+.fab-details > summary { cursor: pointer; color: var(--accent); font-weight: 650; }
+.fab-details[open] > summary { margin-bottom: 8px; }
+.cv-inspector .fab-picker table { min-width: 0; }
+.cv-inspector .fab-picker th, .cv-inspector .fab-picker td { padding: 5px; }
+@media (max-width: 960px) {
+  .fab-scope { grid-template-columns: minmax(0, 1fr); }
+  .fab-picker th, .fab-picker td { padding: 8px; overflow-wrap: anywhere; }
+}

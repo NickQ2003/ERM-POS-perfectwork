@@ -50,7 +50,30 @@ function orders(){let xs=S.orders.filter(o=>!o.site&&companies().some(c=>c.id===
 function inventory(){let k=stockScope,b=M.balance(S,k),rs=S.reservations.filter(r=>r.owner===k.owner&&r.loc===k.loc&&r.sku===k.sku),ms=S.moves.filter(m=>m.owner===k.owner&&m.loc===k.loc&&m.sku===k.sku).slice().reverse();return panel('Ámbito de inventario',form(sel('Titular','stockOwner',opts(S.owners),k.owner)+sel('Ubicación','stockLoc',opts(S.locations),k.loc)+sel('SKU','stockSku',vopts(),k.sku))+`<p class="muted">${esc(vname(k.sku))}</p>`)+grid(metric('Físico',fmt(b.physical),'Existencias reales','inventory')+metric('Reservado',fmt(b.reserved),'Reservas activas','orders')+metric('Disponible',fmt(b.available),'Físico menos reservado','catalog'))+panel('Acciones de inventario',`<div class="actions">${btn('Registrar movimiento','movement','','primary')}${btn('Crear reserva manual','reserve')}</div>`+info('Los saldos no se duplican por tienda. Las reservas vinculadas a ventas no se liberan manualmente (protección propuesta).'))+panel('Reservas',table(['Referencia','Cantidad','Origen','Estado','Acción'],rs.map(r=>[esc(r.ref),fmt(r.qty),r.origin==='manual'?'Manual':'Pedido',tag(({active:'Activa',released:'Liberada',consumed:'Consumida'})[r.status],r.status==='active'?'':'neutral'),r.status==='active'&&r.origin==='manual'?btn('Liberar','release',r.id,'small'):'—'])))+panel('Kardex',table(['Fecha','Movimiento','Motivo','Saldo físico'],ms.map(m=>[date(m.date),(m.delta>0?'+':'')+fmt(m.delta),esc(m.reason),fmt(m.physical)])))}
  const libraryTemplates=()=>S.templates.filter(template=>!template.archived);
  const archivedLabel=template=>template.archived?tag('Fuera de la biblioteca','neutral'):'';
- const versionOptions=(template,current)=>template.versions.filter(v=>!template.archived||v.n===current).map(v=>[v.n,'v'+v.n]);
+ const fabricationFilters={};
+ const searchText=value=>String(value).normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().trim();
+ function fabricationTable({title,columns,rows,selected,action,search,filterKey}){
+  const query=fabricationFilters[filterKey]??'';
+  const matches=row=>searchText(row.search??row.name).includes(searchText(query));
+  const rowMarkup=rows.map(row=>{
+   const active=row.id===selected;
+   return `<tr data-search-value="${esc(row.search??row.name)}" ${matches(row)?'':'hidden'} class="${active?'selected-row':''}">
+    ${row.cells.map(cell=>`<td>${cell}</td>`).join('')}
+    <td><button type="button" class="small" ${action?`data-action="${action}"`:''} data-fab-choice data-id="${esc(row.id)}" ${selected!==undefined?`aria-pressed="${active}"`:''} aria-label="${active?'Seleccionado:':'Seleccionar'} ${esc(row.name)}">${active?'Seleccionado':'Seleccionar'}</button></td></tr>`
+  }).join('');
+  return `<div class="fab-picker">
+   ${search?`<label class="field fab-search"><span>${esc(search)}</span><input type="search" data-fab-search ${filterKey?`data-filter-key="${filterKey}"`:''} value="${esc(query)}"></label>`:''}
+   <div class="tablewrap"><table aria-label="${esc(title)}"><thead><tr>${[...columns,'Selección'].map(label=>`<th scope="col">${esc(label)}</th>`).join('')}</tr></thead>
+   <tbody>${rowMarkup}<tr data-fab-empty ${rows.some(matches)?'hidden':''}><td colspan="${columns.length+1}">${rows.length?'No hay coincidencias.':'No hay opciones disponibles.'}</td></tr></tbody></table></div>
+  </div>`
+ }
+ function versionTable(title,versions,selected,action){
+  return fabricationTable({title,columns:['Versión'],selected,action,rows:[...versions].reverse().map(v=>({id:String(v.n),name:'v'+v.n,cells:['v'+v.n]}))})
+ }
+ function templateVersionTable(template,selected){
+  const versions=template.versions.filter(v=>!template.archived||v.n===selected);
+  return versionTable('Versiones de '+template.name,versions,String(selected))
+ }
  const pendingTemplateVersion=(template,process)=>{
   const latest=template.versions.at(-1);
   return !template.archived&&latest?.n>process.version?latest:null
@@ -63,13 +86,31 @@ function inventory(){let k=stockScope,b=M.balance(S,k),rs=S.reservations.filter(
    const step=v.steps.find(s=>s.key===key),active=pr.enabled&&(pr.overrides[key]??step.enabled);
    return `<div>${group.keys.length>1?esc(stageNumber(index,j,group.keys.length))+' ':''}${step.name!==group.name?esc(step.name)+' ':''}${tag(active?'Incluida':'Omitida','neutral')}</div>`
  }).join('')}</div>`).join('')}</div>`}).join('')}</div>`}
+ function fabricationScope(){
+  const products=S.products.filter(p=>p.active);
+  const p=by(products,fabrication.product)||products[0];
+  const variants=p?.variants.filter(v=>v.active)??[];
+  const sk=variants.some(v=>v.sku===fabrication.sku)?fabrication.sku:null;
+  return {products,p,variants,sk,bomSku:sk||variants[0]?.sku}
+ }
+ function processLibrary(templates,template,relation=''){
+  const list=template?fabricationTable({title:'Plantillas',columns:['Plantilla','Última versión'],selected:template.id,action:'fab.template',
+   search:'Buscar plantilla por nombre',filterKey:'template',
+   rows:templates.map(t=>({id:t.id,name:t.name,cells:[esc(t.name),t.versions.length?'v'+t.versions.at(-1).n:'Sin versiones']}))})
+   +`<details class="fab-details"><summary>Versiones de ${esc(template.name)}</summary>${table(['Versión','Etapas','Conexiones'],[...template.versions].reverse().map(v=>[
+    'v'+v.n,stageGroups(v).map(group=>esc(group.name)+(group.keys.length>1?' ('+group.keys.length+' variantes)':'')).join(' → '),
+    v.groups?'Automáticas':v.links.map(link=>link.map(key=>esc(v.steps.find(step=>step.key===key)?.name||key)).join(' → ')).join(' · ')||'Sin conexiones'
+   ]))}</details>`:empty('No hay plantillas en la biblioteca','Usa + Plantilla para crear un proceso.');
+  const actions=btn('+ Plantilla','template.add')+(template?btn('+ Nueva versión visual','template.version',template.id,'primary')+btn('Eliminar de la biblioteca','template.archive',template.id,'danger'):'');
+  return panel('Biblioteca de procesos',list+relation,actions)
+ }
  function manufacturing(){
-  const p=by(S.products,fabrication.product)||S.products[0];
-  const sk=p.variants.some(v=>v.sku===fabrication.sku)?fabrication.sku:null;
+  const {products,p,variants,sk,bomSku}=fabricationScope();
+  const templates=libraryTemplates(),t=by(templates,fabrication.template)||templates[0];
+  if(!p)return panel('Productos y variantes',empty('No hay productos activos','Crea un producto en Catálogo para configurar su ruta.'),btn('Abrir catálogo','nav','catalog'))+processLibrary(templates,t);
   const r=M.route(S,p.id,sk),current=r.record?.versions.at(-1);
   const rev=r.record?.versions.find(v=>String(v.n)===fabrication.routeVersion)||current;
-  const b=S.boms.find(b=>b.sku===(sk||p.variants[0]?.sku)),bv=b?.versions.find(v=>String(v.n)===fabrication.bomVersion)||b?.versions.at(-1);
-  const templates=libraryTemplates(),t=by(templates,fabrication.template)||templates[0];
+  const b=S.boms.find(b=>b.sku===bomSku),bv=b?.versions.find(v=>String(v.n)===fabrication.bomVersion)||b?.versions.at(-1);
   const onRoute=current?.processes.find(process=>process.template===t?.id);
   const update=onRoute?pendingTemplateVersion(t,onRoute):null;
   const relation=t?.versions.length?`<div class="item row">
@@ -77,15 +118,26 @@ function inventory(){let k=stockScope,b=M.balance(S,k),rs=S.reservations.filter(
    <small>${onRoute?'La ruta seleccionada usa v'+onRoute.version+(update?'; v'+update.n+' disponible.':'.'):'Esta plantilla aún no forma parte de la ruta seleccionada.'}</small></div>
    ${btn(update?'Revisar actualización a v'+update.n:onRoute?'Ver en esta ruta':'Agregar a esta ruta','route.reviewTemplate',t.id,'small')}
   </div>`:'';
-  const library=t?form(sel('Plantilla','template',opts(templates),t.id))+`<div class="item"><h3>${esc(t.name)}</h3>${t.versions.map(v=>`<div class="inset item"><b>Versión ${v.n}</b><p>${stageGroups(v).map(group=>esc(group.name)+(group.keys.length>1?' ('+group.keys.length+' variantes)':'')).join(' → ')}</p><small>${v.groups?'Conexiones automáticas':v.links.map(l=>l.map(k=>esc(v.steps.find(s=>s.key===k)?.name||k)).join(' → ')).join(' · ')}</small></div>`).join('')||'Sin versiones'}</div>`:empty('No hay plantillas en la biblioteca','Usa + Plantilla para crear un proceso.');
+  const productTable=fabricationTable({title:'Productos',columns:['Producto','SKU activos'],selected:p.id,action:'fab.product',
+   search:'Buscar producto por nombre o SKU',filterKey:'product',rows:products.map(product=>({
+    id:product.id,name:product.name,search:[product.name,...product.variants.map(v=>v.sku)].join(' '),
+    cells:[esc(product.name),String(product.variants.filter(v=>v.active).length)]
+   }))});
+  const scopeTable=fabricationTable({title:'Ruta base y variantes',columns:['Ámbito','SKU','Configuración'],selected:sk||'',action:'fab.sku',
+   search:'Buscar variante por nombre o SKU',filterKey:'sku',
+   rows:[{id:'',name:'Ruta base',cells:['Ruta base','—','Para los SKU sin ruta propia']},...variants.map(variant=>{
+    const route=M.route(S,p.id,variant.sku);
+    return {id:variant.sku,name:variant.name,search:variant.name+' '+variant.sku,cells:[esc(variant.name),esc(variant.sku),!route.record?'Sin ruta':route.inherited?'Hereda ruta base':'Ruta propia']}
+   })]});
   return warn('Configuración de fabricación · no ejecuta órdenes, no reserva ni consume materiales.')
-   +panel('Biblioteca de procesos',library+relation,btn('+ Plantilla','template.add')+(t?btn('+ Nueva versión visual','template.version',t.id,'primary')+btn('Eliminar de la biblioteca','template.archive',t.id,'danger'):''))
-   +panel('Ruta de producto',form(sel('Producto','fabProduct',opts(S.products.filter(p=>p.active)),p.id)+sel('Editar ruta para','fabSku',[['','Ruta base'],...p.variants.map(v=>[v.sku,v.sku])],sk||''))
-    +`<div class="item row"><div>${tag(!r.record?'Sin ruta':r.inherited?'Hereda ruta base':sk?'Ruta propia':'Ruta base','neutral')} ${rev?' · Revisión '+rev.n:''}</div>${r.record?`<label>Historial <select name="routeVersion">${options(r.record.versions.map(v=>[v.n,'v'+v.n]),rev.n)}</select></label>`:''}</div>`
+   +panel('Productos y variantes',`<div class="fab-scope"><div><h3>Productos</h3>${productTable}</div><div><h3>Ruta base y variantes</h3>${scopeTable}</div></div>`)
+   +processLibrary(templates,t,relation)
+   +panel('Ruta de producto',`<div class="item row"><strong>${esc(p.name)} · ${esc(sk||'Ruta base')}</strong><div>${tag(!r.record?'Sin ruta':r.inherited?'Hereda ruta base':sk?'Ruta propia':'Ruta base','neutral')} ${rev?' · Revisión '+rev.n:''}</div></div>`
+    +(r.record?`<details class="fab-details" ${fabrication.routeVersion?'open':''}><summary>Historial de revisiones</summary>${versionTable('Revisiones de ruta',r.record.versions,String(rev.n),'fab.routeVersion')}</details>`:'')
     +(rev&&rev!==current?info('Estás consultando una revisión anterior. Los cambios se guardan a partir de la ruta vigente.'):'')
     +(rev?flowView(rev,rev===current):empty('Sin ruta','Agrega un proceso de la biblioteca y guarda la primera revisión.'))
     +`<div class="actions" style="margin-top:14px">${btn(sk?'Guardar ruta de la variante':'Guardar ruta base','route.edit')}${btn('Editar ruta en canvas','canvas.route','','primary')}</div>`)
-   +panel('Receta BOM · '+esc(sk||p.variants[0]?.sku||'Sin SKU'),bv?form(sel('Versión sellada','bomVersion',b.versions.map(v=>[v.n,'v'+v.n]),bv.n)+field('Cantidad a fabricar','bomQty','2','number',true,'min="0.000001" step="any"'))+`<div id="bomResult" style="margin-top:14px">${bomResult(bv,2)}</div>`:empty('Sin receta','Crea una versión sellada de materiales.'),btn('+ Versión BOM','bom.edit','','primary',!p.variants.length))
+   +panel('Receta BOM · '+esc(bomSku||'Sin SKU'),bv?`<details class="fab-details" ${fabrication.bomVersion?'open':''}><summary>Versiones de la receta · v${bv.n}</summary>${versionTable('Versiones de la receta',b.versions,String(bv.n),'fab.bomVersion')}</details>`+form(field('Cantidad a fabricar','bomQty','2','number',true,'min="0.000001" step="any"'))+`<div id="bomResult" style="margin-top:14px">${bomResult(bv,2)}</div>`:empty('Sin receta','Crea una versión sellada de materiales.'),btn('+ Versión BOM','bom.edit','','primary',!bomSku))
  }
 function bomResult(v,n){return table(['Insumo','Por unidad','Requerido','Unidad'],v.components.map(c=>[esc(vname(c.sku)),fmt(c.qty),fmt(Math.round(n*c.qty*1e6)/1e6),esc(c.unit)]))}
  function adminCash(){
@@ -375,7 +427,7 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
  }
  // Visual configuration editor for product routes. Layout coordinates are presentation-only.
  function visualRouteEditor(templateId){
-  const p=by(S.products,fabrication.product),sk=fabrication.sku||null;
+  const {p,sk}=fabricationScope();
   const route=M.route(S,p.id,sk),old=route.record?.versions.at(-1);
   let nodes=structuredClone(old?.processes||[]),selected=nodes[0]?.template,zoom=1,drag=null;
   const label=n=>by(S.templates,n.template).name;
@@ -438,7 +490,8 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
    const node=process(),i=nodes.indexOf(node);
    const template=node?by(S.templates,node.template):null;
    const latest=template?pendingTemplateVersion(template,node):null;
-   inspector.innerHTML=node?`<h3>${esc(label(node))}</h3>${archivedLabel(template)}<label class="field"><span>Versión fijada</span><select data-cv-field="version" ${template.archived?'disabled':''}>${options(versionOptions(template,node.version),node.version)}</select></label>
+   inspector.innerHTML=node?`<h3>${esc(label(node))}</h3>${archivedLabel(template)}<p class="muted">Versión fijada: v${node.version}</p>
+    ${!template.archived&&template.versions.length>1?`<details class="fab-details" data-cv-versions><summary>Elegir versión de la plantilla</summary>${templateVersionTable(template,node.version)}</details>`:''}
     ${latest?`<button type="button" data-cv="update">Revisar v${latest.n}</button>`:''}
     <label class="checkline"><input type="checkbox" data-cv-field="enabled" ${node.enabled?'checked':''}> Proceso activo</label>
     <div class="actions"><button type="button" data-cv="left" ${i===0?'disabled':''}>← Antes</button><button type="button" data-cv="right" ${i===nodes.length-1?'disabled':''}>Después →</button></div>
@@ -450,6 +503,24 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
    nodes.splice(Math.max(0,Math.min(nodes.length,to)),0,node)
   }
   dialog.addEventListener('click',event=>{
+   const choice=event.target.closest('#cvInspector [data-fab-choice]');
+   if(choice){
+    const node=process(),template=by(S.templates,node?.template);
+    if(choice.closest('[data-cv-template-picker]')){
+     addProcess(by(libraryTemplates(),choice.dataset.id));
+     redraw();
+     nodeButton(selected).focus()
+    }else if(template&&!template.archived){
+     const version=template.versions.find(v=>v.n===Number(choice.dataset.id));
+     Object.assign(node,M.withProcessVersion(node,version));
+     redraw();
+     const options=inspector.querySelector('[data-cv-versions]');
+     options.open=true;
+     options.querySelector('[aria-pressed=true]').focus();
+     msg(`Vista previa de v${version.n}. Guarda la revisión para aplicar el cambio.`)
+    }
+    return
+   }
    const button=event.target.closest('[data-cv]');
    if(!button)return;
    const action=button.dataset.cv,node=process();
@@ -458,13 +529,14 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
     if(nodes.length>=20){msg('La ruta admite hasta 20 procesos. Quita uno antes de agregar otro.');return}
     const available=libraryTemplates().filter(t=>t.versions.length&&!nodes.some(n=>n.template===t.id));
     if(!available.length){msg('No quedan plantillas con versiones para agregar.');return}
-    inspector.innerHTML=`<h3>Agregar proceso</h3><label class="field"><span>Plantilla</span><select id="cvTemplate">${options(opts(available),available[0].id)}</select></label><button type="button" class="primary" data-cv="addProcess">Incluir proceso</button>`;
-    inspector.querySelector('select').focus();
+    inspector.innerHTML=`<h3>Agregar proceso</h3><div data-cv-template-picker>${fabricationTable({
+     title:'Plantillas disponibles',columns:['Plantilla'],search:'Buscar proceso por nombre',
+     rows:available.map(template=>({id:template.id,name:template.name,cells:[esc(template.name)]}))
+    })}</div>`;
+    inspector.querySelector('[data-fab-search]').focus();
     return
    }
-   if(action==='addProcess'){
-    addProcess(by(libraryTemplates(),dialog.querySelector('#cvTemplate').value))
-   }else if(action==='update'){
+   if(action==='update'){
     const latest=pendingTemplateVersion(by(S.templates,node.template),node);
     Object.assign(node,M.withProcessVersion(node,latest));
     msg(`Vista previa de v${latest.n}. Guarda la revisión para aplicar el cambio.`)
@@ -484,13 +556,6 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
   inspector.addEventListener('change',event=>{
    const node=process(),target=event.target;
    if(target.dataset.cvField==='enabled'){node.enabled=target.checked;paint();paintStages();return}
-   if(target.dataset.cvField==='version'){
-    const version=by(S.templates,node.template).versions.find(v=>v.n===Number(target.value));
-    Object.assign(node,M.withProcessVersion(node,version));
-    redraw();
-    inspector.querySelector('[data-cv-field=version]').focus();
-    msg(`Vista previa de v${version.n}. Guarda la revisión para aplicar el cambio.`)
-   }
   },{signal});
   stages.addEventListener('change',event=>{
    const key=event.target.dataset.override;
@@ -534,13 +599,15 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
   return Object.fromEntries([...row.querySelectorAll('[data-step][data-explicit]')].map(input=>[input.dataset.step,input.checked]))
  }
  function routeEditor(){
-  const p=by(S.products,fabrication.product),sk=fabrication.sku||null;
+  const {p,sk}=fabricationScope();
   const old=M.route(S,p.id,sk).record?.versions.at(-1)?.processes??[];
   const available=S.templates.filter(t=>t.versions.length&&(!t.archived||old.some(process=>process.template===t.id)));
   const rows=available.map((t,i)=>{
    const pr=old.find(process=>process.template===t.id),v=t.versions.find(v=>v.n===pr?.version)||t.versions.at(-1);
    return `<div class="inset routeEdit" data-template="${esc(t.id)}"><div class="row"><b>${esc(t.name)}</b>${archivedLabel(t)}${check('Incluir en ruta','include',!!pr)}</div>
-   ${form(field('Posición','position',pr?old.indexOf(pr)+1:i+old.length+1,'number',true,'min="1" step="1"')+sel('Versión','processVersion',versionOptions(t,pr?.version),v.n))}
+   ${form(field('Posición','position',pr?old.indexOf(pr)+1:i+old.length+1,'number',true,'min="1" step="1"'))}
+   <input type="hidden" name="processVersion" value="${v.n}"><p class="muted" data-process-version>Versión fijada: v${v.n}</p>
+   ${!t.archived&&t.versions.length>1?`<details class="fab-details" data-route-form-versions><summary>Elegir versión</summary>${templateVersionTable(t,v.n)}</details>`:''}
    ${check('Proceso activo','enabled',pr?.enabled??true)}<div class="stepOverrides">${routeStepOptions(v,pr?.overrides??{})}</div></div>`
   }).join('');
   modal('Nueva revisión · '+esc(sk||'Ruta base'),`<p>Ordena procesos por posición. Selecciona una versión concreta; puedes omitir procesos y pasos. Se guarda una revisión nueva.</p><div id="routeRows" class="stack">${rows||empty('No hay procesos disponibles','Crea una plantilla con al menos una versión en la biblioteca.')}</div>`,()=>{
@@ -552,9 +619,48 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
    fabrication.routeVersion=''
   },'Guardar revisión')
  }
-function bomEditor(){let p=by(S.products,fabrication.product),sk=fabrication.sku||p.variants[0].sku,b=S.boms.find(x=>x.sku===sk);function row(c={sku:M.variants(S).find(v=>v.sku!==sk).sku,qty:1,unit:'m'}){return `<div class="inset bomEdit">${form(sel('Insumo','componentSku',vopts().filter(v=>v[0]!==sk),c.sku)+field('Cantidad por unidad','componentQty',c.qty,'number',true,'min="0.000001" step="any"')+field('Unidad','componentUnit',c.unit))}${btn('Quitar','modal.remove','','small danger')}</div>`}modal('Nueva versión BOM · '+esc(sk),`<p>El cálculo es teórico. No consulta ni afecta stock.</p><div id="bomRows" class="stack">${(b?.versions.at(-1).components||[undefined]).map(c=>row(c)).join('')}</div>${btn('+ Componente','modal.bom',sk)}`,()=>{let components=[...dialog.querySelectorAll('.bomEdit')].map(e=>({sku:e.querySelector('[name=componentSku]').value,qty:e.querySelector('[name=componentQty]').value,unit:e.querySelector('[name=componentUnit]').value}));commit('bom.version',{sku:sk,components});fabrication.bomVersion=''},'Sellar versión')}
-function orderModal(id){let o=by(S.orders,id);if(!site()||o?.site!==site().id)throw Error('Pedido fuera de tu sede.');if(o.status==='draft'){cart=o.items.map(i=>({...i}));draftId=id;quotation=null;go('sale');return}let c=M.openCash(S,site().id);modal('Pedido '+esc(o.id),`<div class="row">${status(o)}${tag(o.delivered?'Entregado':balance(o)===0?'Saldo cero · listo para entregar':'Saldo pendiente',balance(o)?'warn':'')}</div><div class="divider"></div>${table(['SKU','Cantidad','Precio fijo','Total'],o.items.map(i=>[esc(i.sku),fmt(i.qty),money(i.price),money(i.total)]))}<div class="grid" style="margin-top:14px">${metric('Total',money(o.total),'Confirmado','orders')}${metric('Abonado',money(paid(o)),'Pagos registrados','posCash')}${metric('Saldo',money(balance(o)),'Pendiente','posCash')}</div><h3>Abonos</h3>${table(['Fecha','Importe','Caja'],o.payments.map(p=>[date(p.date),money(p.amount),esc(p.cash)]))}${o.delivered?info('Entregado el '+date(o.delivered)):balance(o)>0?(c?form(field('Abono en efectivo (COP)','amount',balance(o)/100,'number',true,'min="0.01" step="0.01"')):warn('Abre caja para registrar abonos.')):info('Saldo cero. Registra la entrega para consumir las reservas y descontar el físico.')}`,d=>{if(o.delivered||balance(o)>0&&!c)return;if(balance(o)>0)commit('pos.pay',{id,amount:d.amount},'Abono registrado.');else commit('pos.deliver',{id},'Entrega registrada. Reservas consumidas y stock descontado.')},o.delivered||balance(o)>0&&!c?'Cerrar':balance(o)>0?'Registrar abono':'Registrar entrega')}
-function handle(a,id){notice=null;let p=detail?by(S.products,detail):null;switch(a){
+ function bomComponent(sku,component,expand=false){
+  const variants=M.variants(S).filter(v=>v.sku!==sku);
+  const selected=component?.sku??'';
+  const table=fabricationTable({title:'Insumos',columns:['Insumo','SKU'],selected,search:'Buscar insumo por nombre o SKU',
+   rows:variants.map(v=>({id:v.sku,name:v.product.name+' · '+v.name,search:`${v.product.name} ${v.name} ${v.sku}`,cells:[esc(v.product.name+' · '+v.name),esc(v.sku)]}))
+  });
+  return `<div class="inset bomEdit">
+   <input type="hidden" name="componentSku" value="${esc(selected)}">
+   <details class="fab-details" data-bom-insumos ${expand?'open':''}><summary data-bom-item>${selected?esc(vname(selected))+' · '+esc(selected):'Elegir insumo'}</summary>${table}</details>
+   ${form(field('Cantidad por unidad','componentQty',component?.qty??1,'number',true,'min="0.000001" step="any"')+field('Unidad','componentUnit',component?.unit??'m'))}
+   ${btn('Quitar','modal.remove','','small danger')}</div>`
+ }
+ function bomEditor(){
+  const {bomSku}=fabricationScope(),bom=S.boms.find(b=>b.sku===bomSku);
+  const components=bom?.versions.at(-1).components??[null];
+  modal('Nueva versión BOM · '+esc(bomSku),`<p>Elige los insumos y sus cantidades por unidad. El cálculo es teórico y no mueve stock.</p>
+   <div id="bomRows" class="stack">${components.map(c=>bomComponent(bomSku,c,!c)).join('')}</div>${btn('+ Componente','modal.bom',bomSku)}`,()=>{
+   const rows=[...dialog.querySelectorAll('.bomEdit')].map(row=>({
+    sku:row.querySelector('[name=componentSku]').value,qty:row.querySelector('[name=componentQty]').value,unit:row.querySelector('[name=componentUnit]').value
+   }));
+   if(rows.some(row=>!row.sku))throw Error('Selecciona un insumo para cada componente.');
+   commit('bom.version',{sku:bomSku,components:rows});
+   fabrication.bomVersion=''
+  },'Sellar versión')
+ }
+ function orderModal(id){let o=by(S.orders,id);if(!site()||o?.site!==site().id)throw Error('Pedido fuera de tu sede.');if(o.status==='draft'){cart=o.items.map(i=>({...i}));draftId=id;quotation=null;go('sale');return}let c=M.openCash(S,site().id);modal('Pedido '+esc(o.id),`<div class="row">${status(o)}${tag(o.delivered?'Entregado':balance(o)===0?'Saldo cero · listo para entregar':'Saldo pendiente',balance(o)?'warn':'')}</div><div class="divider"></div>${table(['SKU','Cantidad','Precio fijo','Total'],o.items.map(i=>[esc(i.sku),fmt(i.qty),money(i.price),money(i.total)]))}<div class="grid" style="margin-top:14px">${metric('Total',money(o.total),'Confirmado','orders')}${metric('Abonado',money(paid(o)),'Pagos registrados','posCash')}${metric('Saldo',money(balance(o)),'Pendiente','posCash')}</div><h3>Abonos</h3>${table(['Fecha','Importe','Caja'],o.payments.map(p=>[date(p.date),money(p.amount),esc(p.cash)]))}${o.delivered?info('Entregado el '+date(o.delivered)):balance(o)>0?(c?form(field('Abono en efectivo (COP)','amount',balance(o)/100,'number',true,'min="0.01" step="0.01"')):warn('Abre caja para registrar abonos.')):info('Saldo cero. Registra la entrega para consumir las reservas y descontar el físico.')}`,d=>{if(o.delivered||balance(o)>0&&!c)return;if(balance(o)>0)commit('pos.pay',{id,amount:d.amount},'Abono registrado.');else commit('pos.deliver',{id},'Entrega registrada. Reservas consumidas y stock descontado.')},o.delivered||balance(o)>0&&!c?'Cerrar':balance(o)>0?'Registrar abono':'Registrar entrega')}
+ function selectFabrication(action,id){
+  const field=action.slice(4);
+  if(field==='product'&&fabricationScope().p?.id===id)return;
+  if(field==='product'){
+   fabrication.sku='';
+   fabricationFilters.sku=''
+  }
+  if(field==='product'||field==='sku'){
+   fabrication.routeVersion='';
+   fabrication.bomVersion=''
+  }
+  fabrication[field]=id;
+  render();
+  root.querySelector(`[data-action="${action}"][data-id="${CSS.escape(id)}"]`)?.focus({preventScroll:true})
+ }
+ function handle(a,id){notice=null;let p=detail?by(S.products,detail):null;switch(a){
  case 'nav':go(id);return;case 'menu':menuOpen=!menuOpen;break;case 'dismiss':break;case 'login':login();return;
  case 'logout':endSession();break;
  case 'help':{
@@ -586,7 +692,7 @@ case 'adminOrder':{let o=by(S.orders,id);modal('Editar '+esc(id),`<p>${esc(cname
 case 'movement':edit('Registrar movimiento',sel('Tipo','kind',[['receipt','Recepción'],['out','Salida'],['adjust','Ajuste con signo']],'receipt')+field('Cantidad','qty','1','number',true,'step="any"')+area('Motivo','reason'),'stock.move',d=>({...scopeKeys(),...d}),'Movimiento registrado en Kardex.');return;
 case 'reserve':edit('Crear reserva manual',field('Cantidad','qty','1','number',true,'min="0.000001" step="any"')+field('Referencia única','ref'),'stock.reserve',d=>({...scopeKeys(),...d}),'Reserva activa. Disponible actualizado.');return;
 case 'release':confirm('Liberar reserva','Se restituye la cantidad completa al disponible. No se modifica el físico.','stock.release',{id});return;
- case 'template.add':modal('Nueva plantilla',form(field('Nombre','name')),d=>{fabrication.template=commit('template.add',d)},'Crear plantilla');return;
+ case 'template.add':modal('Nueva plantilla',form(field('Nombre','name')),d=>{fabrication.template=commit('template.add',d);fabricationFilters.template=''},'Crear plantilla');return;
  case 'template.archive':{
   const template=by(libraryTemplates(),id);
   if(!template)return;
@@ -597,6 +703,7 @@ case 'release':confirm('Liberar reserva','Se restituye la cantidad completa al d
   return
  }
   case 'template.version':stageTemplateEditor(id);return;case 'canvas.route':visualRouteEditor();return;case 'route.reviewTemplate':visualRouteEditor(id);return;case 'route.edit':routeEditor();return;case 'bom.edit':bomEditor();return;
+ case 'fab.product':case 'fab.sku':case 'fab.template':case 'fab.routeVersion':case 'fab.bomVersion':selectFabrication(a,id);return;
 case 'adminCash.open':case 'adminCash.close':edit(a.endsWith('open')?'Declarar apertura · '+esc(cname(id)):'Declarar cierre · '+esc(cname(id)),field('Importe declarado COP','amount','50000','number',true,'step="0.01"'),a,d=>({...d,company:id}));return;
 case 'company.add':edit('Nueva empresa',field('Nombre','name')+field('Modelo comercial','kind'),a);return;
 case 'owner.add':edit('Nuevo titular persona natural',field('Nombre de referencia','name'),a);return;case 'location.add':edit('Nueva ubicación',field('Nombre','name'),a);return;
@@ -621,16 +728,59 @@ case 'posOrder':orderModal(id);return;
 }render()}
 function guarded(a,id){try{handle(a,id)}catch(e){notice={error:true,text:e.message||String(e)};render()}}
 root.addEventListener('click',e=>{let b=e.target.closest('button[data-action]');if(!b||b.disabled)return;guarded(b.dataset.action,b.dataset.id)});
-root.addEventListener('change',e=>{let t=e.target;try{if(t.id==='context'){context=t.value;notice=null;render()}else if(t.id==='sku'){sku=t.value;render()}else if(t.name==='stockOwner'||t.name==='stockLoc'||t.name==='stockSku'){stockScope[({stockOwner:'owner',stockLoc:'loc',stockSku:'sku'})[t.name]]=t.value;render()}else if(t.name==='fabProduct'){fabrication.product=t.value;fabrication.sku='';fabrication.routeVersion='';fabrication.bomVersion='';render()}else if(t.name==='fabSku'){fabrication.sku=t.value;fabrication.routeVersion='';fabrication.bomVersion='';render()}else if(['template','routeVersion','bomVersion'].includes(t.name)){fabrication[t.name]=t.value;render()}else if(t.dataset.cartqty){let i=cart.find(i=>i.sku===t.dataset.cartqty);i.qty=M.num(t.value,6,true);let a=site();let subtotal=x=>{try{return M.amount(x.qty,M.price(S,x.sku,a.company,'pos'))}catch{return null}};let line=[...root.querySelectorAll('[data-lineprice]')].find(x=>x.dataset.lineprice===i.sku);line.textContent=money(subtotal(i));$('#cartTotal').textContent=money(cart.reduce((n,x)=>n+(subtotal(x)||0),0))}}catch(e){notice={error:true,text:e.message};render()}});
-root.addEventListener('input',e=>{let t=e.target;if(t.id==='filter'){filter=t.value;let pos=t.selectionStart;render();let f=$('#filter');f.focus();f.setSelectionRange(pos,pos)}else if(t.name==='bomQty'){let p=by(S.products,fabrication.product),b=S.boms.find(b=>b.sku===(fabrication.sku||p.variants[0]?.sku)),v=b?.versions.find(v=>String(v.n)===fabrication.bomVersion)||b?.versions.at(-1);if(v&&Number(t.value)>0)$('#bomResult').innerHTML=bomResult(v,Number(t.value));else if($('#bomResult'))$('#bomResult').innerHTML='<p class="muted">Introduce una cantidad positiva.</p>'}});
-dialog.addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-close')){dialog.close();return}let a=b.dataset.action;if(!a)return;let id=b.dataset.id;if(a==='modal.line'){$('#lines').insertAdjacentHTML('beforeend',lineEditor());return}if(a==='modal.remove'){b.closest('.lineEdit,.bomEdit').remove();return}if(a==='modal.bom'){$('#bomRows').insertAdjacentHTML('beforeend',`<div class="inset bomEdit">${form(sel('Insumo','componentSku',vopts().filter(v=>v[0]!==id),'')+field('Cantidad por unidad','componentQty','1','number',true,'min="0.000001" step="any"')+field('Unidad','componentUnit','m'))}${btn('Quitar','modal.remove','','small danger')}</div>`);return}dialog.close();guarded(a,id)});
+ root.addEventListener('change',e=>{let t=e.target;try{if(t.id==='context'){context=t.value;notice=null;render()}else if(t.id==='sku'){sku=t.value;render()}else if(t.name==='stockOwner'||t.name==='stockLoc'||t.name==='stockSku'){stockScope[({stockOwner:'owner',stockLoc:'loc',stockSku:'sku'})[t.name]]=t.value;render()}else if(t.dataset.cartqty){let i=cart.find(i=>i.sku===t.dataset.cartqty);i.qty=M.num(t.value,6,true);let a=site();let subtotal=x=>{try{return M.amount(x.qty,M.price(S,x.sku,a.company,'pos'))}catch{return null}};let line=[...root.querySelectorAll('[data-lineprice]')].find(x=>x.dataset.lineprice===i.sku);line.textContent=money(subtotal(i));$('#cartTotal').textContent=money(cart.reduce((n,x)=>n+(subtotal(x)||0),0))}}catch(e){notice={error:true,text:e.message};render()}});
+ root.addEventListener('input',e=>{let t=e.target;if(t.id==='filter'){filter=t.value;let pos=t.selectionStart;render();let f=$('#filter');f.focus();f.setSelectionRange(pos,pos)}else if(t.name==='bomQty'){const {bomSku}=fabricationScope(),b=S.boms.find(b=>b.sku===bomSku),v=b?.versions.find(v=>String(v.n)===fabrication.bomVersion)||b?.versions.at(-1);if(v&&Number(t.value)>0)$('#bomResult').innerHTML=bomResult(v,Number(t.value));else if($('#bomResult'))$('#bomResult').innerHTML='<p class="muted">Introduce una cantidad positiva.</p>'}});
+ dialog.addEventListener('click',e=>{
+  const button=e.target.closest('button');
+  if(!button)return;
+  if(button.hasAttribute('data-close')){dialog.close();return}
+  const id=button.dataset.id,action=button.dataset.action;
+  if(button.hasAttribute('data-fab-choice')){
+   const component=button.closest('[data-bom-insumos]');
+   const versions=button.closest('[data-route-form-versions]');
+   if(component){
+    component.parentElement.querySelector('[name=componentSku]').value=id;
+    const summary=component.querySelector('summary');
+    summary.textContent=vname(id)+' · '+id;
+    const previous=component.querySelector('[aria-pressed=true]');
+    if(previous&&previous!==button){
+     previous.closest('tr').classList.remove('selected-row');
+     previous.setAttribute('aria-pressed','false');
+     previous.setAttribute('aria-label',previous.getAttribute('aria-label').replace('Seleccionado:','Seleccionar'));
+     previous.textContent='Seleccionar'
+    }
+    button.closest('tr').classList.add('selected-row');
+    button.setAttribute('aria-pressed','true');
+    button.setAttribute('aria-label',button.getAttribute('aria-label').replace(/^Seleccionar /,'Seleccionado: '));
+    button.textContent='Seleccionado';
+    component.open=false;
+    summary.focus()
+   }else if(versions){
+    const row=versions.closest('.routeEdit'),template=by(S.templates,row.dataset.template),version=template.versions.find(v=>v.n===Number(id));
+    const next=M.withProcessVersion({overrides:routeOverrides(row)},version);
+    row.querySelector('[name=processVersion]').value=next.version;
+    row.querySelector('[data-process-version]').textContent='Versión fijada: v'+next.version;
+    row.querySelector('.stepOverrides').innerHTML=routeStepOptions(version,next.overrides);
+    versions.querySelector('.fab-picker').outerHTML=templateVersionTable(template,next.version);
+    versions.querySelector('[aria-pressed=true]').focus()
+   }
+   return
+  }
+  if(!action)return;
+  if(action==='modal.line'){$('#lines').insertAdjacentHTML('beforeend',lineEditor());return}
+  if(action==='modal.remove'){button.closest('.lineEdit,.bomEdit').remove();return}
+  if(action==='modal.bom'){
+   const rows=$('#bomRows');
+   rows.insertAdjacentHTML('beforeend',bomComponent(id,null,true));
+   rows.lastElementChild.querySelector('[data-fab-search]').focus();
+   return
+  }
+  dialog.close();
+  guarded(action,id)
+ });
  dialog.addEventListener('change',e=>{
   const target=e.target;
   if(target.hasAttribute('data-step'))target.setAttribute('data-explicit','');
-  if(target.name==='processVersion'){
-   const row=target.closest('.routeEdit'),version=by(S.templates,row.dataset.template).versions.find(v=>v.n===Number(target.value));
-   row.querySelector('.stepOverrides').innerHTML=routeStepOptions(version,M.withProcessVersion({overrides:routeOverrides(row)},version).overrides)
-  }
  });
  dialog.addEventListener('submit',async e=>{e.preventDefault();let f=e.target,data=Object.fromEntries(new FormData(f).entries());let submit=f.querySelector('[type=submit]');submit.disabled=true;try{await modalHandler(data);dialog.close();render()}catch(err){$('#modalError').innerHTML=`<div class="notice error">${esc(err.message||String(err))}</div>`;submit.disabled=false}});
  document.addEventListener('click',e=>{
@@ -640,6 +790,18 @@ dialog.addEventListener('click',e=>{let b=e.target.closest('button');if(!b)retur
  document.addEventListener('change',e=>{
   const picker=e.target.closest('[data-profile-picker]');
   if(picker)updateLogin(picker,null,e.target.name==='loginUser')
+ });
+ document.addEventListener('input',event=>{
+  const input=event.target;
+  if(!input.hasAttribute('data-fab-search'))return;
+  if(input.dataset.filterKey)fabricationFilters[input.dataset.filterKey]=input.value;
+  const picker=input.closest('.fab-picker'),query=searchText(input.value);
+  const rows=[...picker.querySelectorAll('[data-search-value]')];
+  rows.forEach(row=>{row.hidden=!searchText(row.dataset.searchValue).includes(query)});
+  picker.querySelector('[data-fab-empty]').hidden=rows.some(row=>!row.hidden)
+ });
+ document.addEventListener('keydown',event=>{
+  if(event.key==='Enter'&&event.target.hasAttribute('data-fab-search'))event.preventDefault()
  });
  root.addEventListener('submit',e=>{
   if(e.target.id!=='loginForm')return;

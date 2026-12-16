@@ -46,6 +46,8 @@ Prototipo funcional autónomo para evaluar la experiencia administrativa multemp
 - La interfaz de imágenes incluye validación de tipo/tamaño y decodificación; no se ejecutó una batería de pruebas de archivos. Esta demo no cubre todas las variantes de CRUD, validaciones y errores del backend original. No es certificación de producción.
 
 ## V2.1 — Canvas de fabricación
+En **Productos y variantes**, busca por nombre o SKU y selecciona la fila. **Biblioteca de procesos** permite buscar plantillas por nombre. Dentro de la ruta, puedes buscar plantillas al agregar un proceso; dentro de una receta, puedes buscar insumos por nombre o SKU. Las revisiones y versiones se seleccionan en tablas con la fila activa identificada.
+
 Desde Fabricación, `+ Nueva versión visual` permite nombrar cada etapa y elegir su cantidad de variantes (de 1 a 100). Las variantes se numeran y se conectan automáticamente con la etapa siguiente. Puedes darles nombres propios de forma opcional. Las versiones anteriores conservan sus conexiones.
 
 **Eliminar de la biblioteca** retira la plantilla seleccionada del catálogo de procesos disponibles. Las rutas que ya la usan conservan la versión fijada.
