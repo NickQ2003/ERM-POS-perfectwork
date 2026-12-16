@@ -48,7 +48,10 @@ let r=M.route(S,p.id,v.sku),b=S.boms.find(b=>b.sku===v.sku);return `<div class="
 function customers(){let xs=S.customers.filter(c=>c.name.toLowerCase().includes(filter.toLowerCase()));return panel('Directorio global',`<input id="filter" aria-label="Buscar cliente" placeholder="Buscar cliente" value="${esc(filter)}" style="margin-bottom:14px">`+table(['Cliente','Estado','Acciones'],xs.map(c=>[esc(c.name),tag(c.active?'Activo':'Dado de baja',c.active?'':'neutral'),c.active?btn('Editar','customer.edit',c.id,'small')+' '+btn('Dar de baja','customer.disable',c.id,'small danger'):'—'])),btn('+ Nuevo cliente','customer.add','','primary'))}
 function orders(){let xs=S.orders.filter(o=>!o.site&&companies().some(c=>c.id===o.company));return panel('Borradores de consola',table(['Pedido','Empresa','Canal','Cliente','Líneas','Acciones'],xs.map(o=>[esc(o.id),esc(cname(o.company)),channelName(o.channel),esc(by(S.customers,o.customer)?.name||'Sin cliente'),o.items.length,btn('Abrir','adminOrder',o.id,'small')]))+info('Los borradores no reservan stock, no fijan precios y no cobran. Un borrador de canal POS no pertenece a una sede.'),btn('+ Nuevo borrador','adminDraft','','primary'))}
 function inventory(){let k=stockScope,b=M.balance(S,k),rs=S.reservations.filter(r=>r.owner===k.owner&&r.loc===k.loc&&r.sku===k.sku),ms=S.moves.filter(m=>m.owner===k.owner&&m.loc===k.loc&&m.sku===k.sku).slice().reverse();return panel('Ámbito de inventario',form(sel('Titular','stockOwner',opts(S.owners),k.owner)+sel('Ubicación','stockLoc',opts(S.locations),k.loc)+sel('SKU','stockSku',vopts(),k.sku))+`<p class="muted">${esc(vname(k.sku))}</p>`)+grid(metric('Físico',fmt(b.physical),'Existencias reales','inventory')+metric('Reservado',fmt(b.reserved),'Reservas activas','orders')+metric('Disponible',fmt(b.available),'Físico menos reservado','catalog'))+panel('Acciones de inventario',`<div class="actions">${btn('Registrar movimiento','movement','','primary')}${btn('Crear reserva manual','reserve')}</div>`+info('Los saldos no se duplican por tienda. Las reservas vinculadas a ventas no se liberan manualmente (protección propuesta).'))+panel('Reservas',table(['Referencia','Cantidad','Origen','Estado','Acción'],rs.map(r=>[esc(r.ref),fmt(r.qty),r.origin==='manual'?'Manual':'Pedido',tag(({active:'Activa',released:'Liberada',consumed:'Consumida'})[r.status],r.status==='active'?'':'neutral'),r.status==='active'&&r.origin==='manual'?btn('Liberar','release',r.id,'small'):'—'])))+panel('Kardex',table(['Fecha','Movimiento','Motivo','Saldo físico'],ms.map(m=>[date(m.date),(m.delta>0?'+':'')+fmt(m.delta),esc(m.reason),fmt(m.physical)])))}
- function flowView(rev){return `<div class="flow">${rev.processes.map((pr,i)=>{let t=by(S.templates,pr.template),v=t.versions.find(v=>v.n===pr.version);return `<div class="process ${pr.enabled?'':'off'}"><div class="eyebrow">${String(i+1).padStart(2,'0')} · v${pr.version}</div><h3>${esc(t.name)}</h3>${tag(pr.enabled?'Proceso activo':'Omitido',pr.enabled?'':'neutral')}${stageGroups(v).map((group,index)=>`<div class="item"><strong>${index+1} · ${esc(group.name)}</strong>${group.keys.map((key,j)=>{
+ const libraryTemplates=()=>S.templates.filter(template=>!template.archived);
+ const archivedLabel=template=>template.archived?tag('Fuera de la biblioteca','neutral'):'';
+ const versionOptions=(template,current)=>template.versions.filter(v=>!template.archived||v.n===current).map(v=>[v.n,'v'+v.n]);
+ function flowView(rev){return `<div class="flow">${rev.processes.map((pr,i)=>{let t=by(S.templates,pr.template),v=t.versions.find(v=>v.n===pr.version);return `<div class="process ${pr.enabled?'':'off'}"><div class="eyebrow">${String(i+1).padStart(2,'0')} · v${pr.version}</div><h3>${esc(t.name)}</h3>${tag(pr.enabled?'Proceso activo':'Omitido',pr.enabled?'':'neutral')}${archivedLabel(t)}${stageGroups(v).map((group,index)=>`<div class="item"><strong>${index+1} · ${esc(group.name)}</strong>${group.keys.map((key,j)=>{
   const step=v.steps.find(s=>s.key===key),active=pr.enabled&&(pr.overrides[key]??step.enabled);
   return `<div>${group.keys.length>1?esc(stageNumber(index,j,group.keys.length))+' ':''}${tag(active?'Incluida':'Omitida','neutral')}</div>`
  }).join('')}</div>`).join('')}</div>`}).join('')}</div>`}
@@ -57,9 +60,10 @@ function inventory(){let k=stockScope,b=M.balance(S,k),rs=S.reservations.filter(
   const sk=p.variants.some(v=>v.sku===fabrication.sku)?fabrication.sku:null;
   const r=M.route(S,p.id,sk),rev=r.record?.versions.find(v=>String(v.n)===fabrication.routeVersion)||r.record?.versions.at(-1);
   const b=S.boms.find(b=>b.sku===(sk||p.variants[0]?.sku)),bv=b?.versions.find(v=>String(v.n)===fabrication.bomVersion)||b?.versions.at(-1);
-  const t=by(S.templates,fabrication.template)||S.templates[0];
+  const templates=libraryTemplates(),t=by(templates,fabrication.template)||templates[0];
+  const library=t?form(sel('Plantilla','template',opts(templates),t.id))+`<div class="item"><h3>${esc(t.name)}</h3>${t.versions.map(v=>`<div class="inset item"><b>Versión ${v.n}</b><p>${stageGroups(v).map(group=>esc(group.name)+(group.keys.length>1?' ('+group.keys.length+' variantes)':'')).join(' → ')}</p><small>${v.groups?'Conexiones automáticas':v.links.map(l=>l.map(k=>esc(v.steps.find(s=>s.key===k)?.name||k)).join(' → ')).join(' · ')}</small></div>`).join('')||'Sin versiones'}</div>`:empty('No hay plantillas en la biblioteca','Usa + Plantilla para crear un proceso.');
   return warn('Configuración de fabricación · no ejecuta órdenes, no reserva ni consume materiales.')
-   +panel('Biblioteca de procesos',form(sel('Plantilla','template',opts(S.templates),t.id))+`<div class="item"><h3>${esc(t.name)}</h3>${t.versions.map(v=>`<div class="inset item"><b>Versión ${v.n}</b><p>${stageGroups(v).map(group=>esc(group.name)+(group.keys.length>1?' ('+group.keys.length+' variantes)':'')).join(' → ')}</p><small>${v.groups?'Conexiones automáticas':v.links.map(l=>l.map(k=>esc(v.steps.find(s=>s.key===k)?.name||k)).join(' → ')).join(' · ')}</small></div>`).join('')||'Sin versiones'}</div>`,btn('+ Plantilla','template.add')+btn('+ Nueva versión visual','template.version',t.id,'primary'))
+   +panel('Biblioteca de procesos',library,btn('+ Plantilla','template.add')+(t?btn('+ Nueva versión visual','template.version',t.id,'primary')+btn('Eliminar de la biblioteca','template.archive',t.id,'danger'):''))
    +panel('Ruta de producto',form(sel('Producto','fabProduct',opts(S.products.filter(p=>p.active)),p.id)+sel('Editar ruta para','fabSku',[['','Ruta base'],...p.variants.map(v=>[v.sku,v.sku])],sk||''))+`<div class="item row"><div>${tag(r.record?r.inherited?'Hereda ruta base':'Ruta propia / base':'Sin ruta','neutral')} ${rev?' · versión '+rev.n:''}</div>${r.record?`<label>Historial <select name="routeVersion">${options(r.record.versions.map(v=>[v.n,'v'+v.n]),rev.n)}</select></label>`:''}</div>`+(rev?flowView(rev):empty('Sin ruta','Crea una revisión de ruta.'))+`<div class="actions" style="margin-top:14px">${btn(sk?'Guardar ruta de la variante':'Guardar ruta base','route.edit')}${btn('Editar ruta en canvas','canvas.route','','primary')}</div>`)
    +panel('Receta BOM · '+esc(sk||p.variants[0]?.sku||'Sin SKU'),bv?form(sel('Versión sellada','bomVersion',b.versions.map(v=>[v.n,'v'+v.n]),bv.n)+field('Cantidad a fabricar','bomQty','2','number',true,'min="0.000001" step="any"'))+`<div id="bomResult" style="margin-top:14px">${bomResult(bv,2)}</div>`:empty('Sin receta','Crea una versión sellada de materiales.'),btn('+ Versión BOM','bom.edit','','primary',!p.variants.length))
  }
@@ -263,7 +267,9 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
    <svg width="${width}" height="${height}" aria-hidden="true"><defs><marker id="stageArrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z"/></marker></defs>${links}</svg>${markup}</div>`
  }
  function stageTemplateEditor(id){
-  const template=by(S.templates,id),old=template.versions.at(-1);
+  const template=by(libraryTemplates(),id);
+  if(!template)throw Error('La plantilla no está disponible en la biblioteca.');
+  const old=template.versions.at(-1);
   const byKey=new Map(old?.steps.map(step=>[step.key,step]));
   const used=new Set(template.versions.flatMap(version=>version.steps.map(step=>step.key)));
   let sequence=0;
@@ -388,7 +394,8 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
   function redraw(){
    paint();
    const node=process(),i=nodes.indexOf(node);
-   inspector.innerHTML=node?`<h3>${esc(label(node))}</h3><label class="field"><span>Versión fijada</span><select data-cv-field="version">${options(by(S.templates,node.template).versions.map(v=>[v.n,'v'+v.n]),node.version)}</select></label>
+   const template=node?by(S.templates,node.template):null;
+   inspector.innerHTML=node?`<h3>${esc(label(node))}</h3>${archivedLabel(template)}<label class="field"><span>Versión fijada</span><select data-cv-field="version" ${template.archived?'disabled':''}>${options(versionOptions(template,node.version),node.version)}</select></label>
     <label class="checkline"><input type="checkbox" data-cv-field="enabled" ${node.enabled?'checked':''}> Proceso activo</label>
     <div class="actions"><button type="button" data-cv="left" ${i===0?'disabled':''}>← Antes</button><button type="button" data-cv="right" ${i===nodes.length-1?'disabled':''}>Después →</button></div>
     <button type="button" class="danger" data-cv="remove">Quitar proceso</button>`:'<h3>Procesos</h3><p>Agrega un proceso para configurar sus variantes.</p>';
@@ -404,14 +411,14 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
    const action=button.dataset.cv,node=process();
    msg('');
    if(action==='add'){
-    const available=S.templates.filter(t=>t.versions.length&&!nodes.some(n=>n.template===t.id));
+    const available=libraryTemplates().filter(t=>t.versions.length&&!nodes.some(n=>n.template===t.id));
     if(!available.length){msg('No quedan plantillas con versiones para agregar.');return}
     inspector.innerHTML=`<h3>Agregar proceso</h3><label class="field"><span>Plantilla</span><select id="cvTemplate">${options(opts(available),available[0].id)}</select></label><button type="button" class="primary" data-cv="addProcess">Incluir proceso</button>`;
     inspector.querySelector('select').focus();
     return
    }
    if(action==='addProcess'){
-    const template=by(S.templates,dialog.querySelector('#cvTemplate').value);
+    const template=by(libraryTemplates(),dialog.querySelector('#cvTemplate').value);
     nodes.push({template:template.id,version:template.versions.at(-1).n,enabled:true,overrides:{}});
     selected=template.id
    }else if(action==='remove'){
@@ -467,7 +474,25 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
   redraw();
  }
 
-function routeEditor(){let p=by(S.products,fabrication.product),sk=fabrication.sku||null,r=M.route(S,p.id,sk),old=r.record?.versions.at(-1)?.processes||[];let available=S.templates.filter(t=>t.versions.length);modal('Nueva revisión · '+(sk?esc(sk):'Ruta base'),`<p>Ordena procesos por posición. Selecciona una versión concreta; puedes omitir procesos y pasos. Se guarda una revisión nueva.</p><div id="routeRows" class="stack">${available.map((t,i)=>{let pr=old.find(x=>x.template===t.id),v=t.versions.find(v=>v.n===pr?.version)||t.versions.at(-1);return `<div class="inset routeEdit" data-template="${esc(t.id)}"><div class="row"><b>${esc(t.name)}</b>${check('Incluir en ruta','include',!!pr)}</div>${form(field('Posición','position',pr?old.indexOf(pr)+1:i+old.length+1,'number',true,'min="1" step="1"')+sel('Versión','processVersion',t.versions.map(v=>[v.n,'v'+v.n]),v.n))}${check('Proceso activo','enabled',pr?pr.enabled:true)}<div class="stepOverrides">${v.steps.map(st=>`<label class="checkline"><input type="checkbox" data-step="${esc(st.key)}" ${((pr?.overrides||{})[st.key]??st.enabled)?'checked':''}>${esc(st.name)}</label>`).join('')}</div></div>`}).join('')}</div>`,()=>{let processes=[...dialog.querySelectorAll('.routeEdit')].filter(e=>e.querySelector('[name=include]').checked).sort((a,b)=>+a.querySelector('[name=position]').value-+b.querySelector('[name=position]').value).map(e=>({template:e.dataset.template,version:+e.querySelector('[name=processVersion]').value,enabled:e.querySelector('[name=enabled]').checked,overrides:Object.fromEntries([...e.querySelectorAll('[data-step]')].map(x=>[x.dataset.step,x.checked]))}));commit('route.version',{product:p.id,sku:sk,processes});fabrication.routeVersion=''},'Guardar revisión')}
+ function routeEditor(){
+  const p=by(S.products,fabrication.product),sk=fabrication.sku||null;
+  const old=M.route(S,p.id,sk).record?.versions.at(-1)?.processes??[];
+  const available=S.templates.filter(t=>t.versions.length&&(!t.archived||old.some(process=>process.template===t.id)));
+  const rows=available.map((t,i)=>{
+   const pr=old.find(process=>process.template===t.id),v=t.versions.find(v=>v.n===pr?.version)||t.versions.at(-1);
+   return `<div class="inset routeEdit" data-template="${esc(t.id)}"><div class="row"><b>${esc(t.name)}</b>${archivedLabel(t)}${check('Incluir en ruta','include',!!pr)}</div>
+   ${form(field('Posición','position',pr?old.indexOf(pr)+1:i+old.length+1,'number',true,'min="1" step="1"')+sel('Versión','processVersion',versionOptions(t,pr?.version),v.n))}
+   ${check('Proceso activo','enabled',pr?.enabled??true)}<div class="stepOverrides">${v.steps.map(st=>`<label class="checkline"><input type="checkbox" data-step="${esc(st.key)}" ${(pr?.overrides[st.key]??st.enabled)?'checked':''}>${esc(st.name)}</label>`).join('')}</div></div>`
+  }).join('');
+  modal('Nueva revisión · '+esc(sk||'Ruta base'),`<p>Ordena procesos por posición. Selecciona una versión concreta; puedes omitir procesos y pasos. Se guarda una revisión nueva.</p><div id="routeRows" class="stack">${rows||empty('No hay procesos disponibles','Crea una plantilla con al menos una versión en la biblioteca.')}</div>`,()=>{
+   const processes=[...dialog.querySelectorAll('.routeEdit')].filter(e=>e.querySelector('[name=include]').checked).sort((a,b)=>+a.querySelector('[name=position]').value-+b.querySelector('[name=position]').value).map(e=>({
+    template:e.dataset.template,version:+e.querySelector('[name=processVersion]').value,enabled:e.querySelector('[name=enabled]').checked,
+    overrides:Object.fromEntries([...e.querySelectorAll('[data-step]')].map(x=>[x.dataset.step,x.checked]))
+   }));
+   commit('route.version',{product:p.id,sku:sk,processes});
+   fabrication.routeVersion=''
+  },'Guardar revisión')
+ }
 function bomEditor(){let p=by(S.products,fabrication.product),sk=fabrication.sku||p.variants[0].sku,b=S.boms.find(x=>x.sku===sk);function row(c={sku:M.variants(S).find(v=>v.sku!==sk).sku,qty:1,unit:'m'}){return `<div class="inset bomEdit">${form(sel('Insumo','componentSku',vopts().filter(v=>v[0]!==sk),c.sku)+field('Cantidad por unidad','componentQty',c.qty,'number',true,'min="0.000001" step="any"')+field('Unidad','componentUnit',c.unit))}${btn('Quitar','modal.remove','','small danger')}</div>`}modal('Nueva versión BOM · '+esc(sk),`<p>El cálculo es teórico. No consulta ni afecta stock.</p><div id="bomRows" class="stack">${(b?.versions.at(-1).components||[undefined]).map(c=>row(c)).join('')}</div>${btn('+ Componente','modal.bom',sk)}`,()=>{let components=[...dialog.querySelectorAll('.bomEdit')].map(e=>({sku:e.querySelector('[name=componentSku]').value,qty:e.querySelector('[name=componentQty]').value,unit:e.querySelector('[name=componentUnit]').value}));commit('bom.version',{sku:sk,components});fabrication.bomVersion=''},'Sellar versión')}
 function orderModal(id){let o=by(S.orders,id);if(!site()||o?.site!==site().id)throw Error('Pedido fuera de tu sede.');if(o.status==='draft'){cart=o.items.map(i=>({...i}));draftId=id;quotation=null;go('sale');return}let c=M.openCash(S,site().id);modal('Pedido '+esc(o.id),`<div class="row">${status(o)}${tag(o.delivered?'Entregado':balance(o)===0?'Saldo cero · listo para entregar':'Saldo pendiente',balance(o)?'warn':'')}</div><div class="divider"></div>${table(['SKU','Cantidad','Precio fijo','Total'],o.items.map(i=>[esc(i.sku),fmt(i.qty),money(i.price),money(i.total)]))}<div class="grid" style="margin-top:14px">${metric('Total',money(o.total),'Confirmado','orders')}${metric('Abonado',money(paid(o)),'Pagos registrados','posCash')}${metric('Saldo',money(balance(o)),'Pendiente','posCash')}</div><h3>Abonos</h3>${table(['Fecha','Importe','Caja'],o.payments.map(p=>[date(p.date),money(p.amount),esc(p.cash)]))}${o.delivered?info('Entregado el '+date(o.delivered)):balance(o)>0?(c?form(field('Abono en efectivo (COP)','amount',balance(o)/100,'number',true,'min="0.01" step="0.01"')):warn('Abre caja para registrar abonos.')):info('Saldo cero. Registra la entrega para consumir las reservas y descontar el físico.')}`,d=>{if(o.delivered||balance(o)>0&&!c)return;if(balance(o)>0)commit('pos.pay',{id,amount:d.amount},'Abono registrado.');else commit('pos.deliver',{id},'Entrega registrada. Reservas consumidas y stock descontado.')},o.delivered||balance(o)>0&&!c?'Cerrar':balance(o)>0?'Registrar abono':'Registrar entrega')}
 function handle(a,id){notice=null;let p=detail?by(S.products,detail):null;switch(a){
@@ -502,7 +527,16 @@ case 'adminOrder':{let o=by(S.orders,id);modal('Editar '+esc(id),`<p>${esc(cname
 case 'movement':edit('Registrar movimiento',sel('Tipo','kind',[['receipt','Recepción'],['out','Salida'],['adjust','Ajuste con signo']],'receipt')+field('Cantidad','qty','1','number',true,'step="any"')+area('Motivo','reason'),'stock.move',d=>({...scopeKeys(),...d}),'Movimiento registrado en Kardex.');return;
 case 'reserve':edit('Crear reserva manual',field('Cantidad','qty','1','number',true,'min="0.000001" step="any"')+field('Referencia única','ref'),'stock.reserve',d=>({...scopeKeys(),...d}),'Reserva activa. Disponible actualizado.');return;
 case 'release':confirm('Liberar reserva','Se restituye la cantidad completa al disponible. No se modifica el físico.','stock.release',{id});return;
-case 'template.add':modal('Nueva plantilla',form(field('Nombre','name')),d=>{fabrication.template=commit('template.add',d)},'Crear plantilla');return;
+ case 'template.add':modal('Nueva plantilla',form(field('Nombre','name')),d=>{fabrication.template=commit('template.add',d)},'Crear plantilla');return;
+ case 'template.archive':{
+  const template=by(libraryTemplates(),id);
+  if(!template)return;
+  modal('Eliminar de la biblioteca · '+esc(template.name),'<p>La plantilla dejará de estar disponible para agregarla a nuevas rutas. Las rutas que ya la usan y sus versiones guardadas se conservan.</p>',()=>{
+   commit('template.archive',{id},'Plantilla retirada de la biblioteca.');
+   fabrication.template=libraryTemplates()[0]?.id
+  },'Eliminar de la biblioteca');
+  return
+ }
   case 'template.version':stageTemplateEditor(id);return;case 'canvas.route':visualRouteEditor();return;case 'route.edit':routeEditor();return;case 'bom.edit':bomEditor();return;
 case 'adminCash.open':case 'adminCash.close':edit(a.endsWith('open')?'Declarar apertura · '+esc(cname(id)):'Declarar cierre · '+esc(cname(id)),field('Importe declarado COP','amount','50000','number',true,'step="0.01"'),a,d=>({...d,company:id}));return;
 case 'company.add':edit('Nueva empresa',field('Nombre','name')+field('Modelo comercial','kind'),a);return;

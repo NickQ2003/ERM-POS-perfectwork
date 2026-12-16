@@ -59,6 +59,18 @@ run('BOM versionada no toca stock',()=>{let before=M.balance(S,K);doIt(O,'bom.ve
   deny(O,'template.version',{id:'w1',steps,groups:[{name:'Etapa',keys:['a','a']}]},/una sola etapa/);
   deny(O,'template.version',{id:'w1',steps,groups:[{name:'Etapa',keys:['a']}]},/todas las alternativas/)
  });
+ run('Retirar una plantilla conserva la versión fijada y evita nuevas referencias',()=>{
+  const current=M.route(S,'p2',null).record.versions.at(-1).processes;
+  deny(P,'template.archive',{id:'w1'},/propietario/);
+  doIt(O,'template.archive',{id:'w1'});
+  const template=S.templates.find(t=>t.id==='w1');
+  assert.equal(template.archived,true);
+  assert(template.versions.some(v=>v.n===current[0].version));
+  doIt(O,'route.version',{product:'p2',processes:current});
+  deny(O,'route.version',{product:'p2',processes:[{...current[0],version:2}]},/retirada/);
+  deny(O,'route.version',{product:'p1',processes:current},/retirada/);
+  deny(O,'template.version',{id:'w1',steps:[{key:'a',name:'A'}]},/retirada/)
+ });
 run('Revocación de asignación invalida sesión',()=>{doIt(O,'assignment.revoke',{user:'u1',site:'s1'});assert.throws(()=>M.actor(S,P),/asignación/)});
 run('Auditoría local registra actor y acción',()=>assert(S.audit.some(e=>e.action==='pos.deliver'&&e.actor==='u1'&&e.site==='s1')));
 run('Concesión de identidad por empresa no concede listado global',()=>{let id=doIt(O,'role.add',{name:'Identidad por empresa',grants:[{perm:'users:read',company:'pw'}]});let r=S.roles.at(-1);doIt(O,'user.add',{name:'Scoped',email:'scoped@demo.local',role:r.id});assert.deepEqual(M.visible(S,{user:S.users.at(-1).id}),['home'])});

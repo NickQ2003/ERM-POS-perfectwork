@@ -48,6 +48,8 @@ Prototipo funcional autónomo para evaluar la experiencia administrativa multemp
 ## V2.1 — Canvas de fabricación
 Desde Fabricación, `+ Nueva versión visual` permite nombrar cada etapa y elegir su cantidad de variantes (de 1 a 100). Las variantes se numeran y se conectan automáticamente con la etapa siguiente. Puedes darles nombres propios de forma opcional. Las versiones anteriores conservan sus conexiones.
 
+**Eliminar de la biblioteca** retira la plantilla seleccionada del catálogo de procesos disponibles. Las rutas que ya la usan conservan la versión fijada.
+
 En `Editar ruta en canvas`, selecciona el SKU, el proceso y la versión de la plantilla. Usa los interruptores sobre las variantes para definir qué necesita ese SKU. El diagrama conecta solo las variantes activas y salta los grupos completamente omitidos. Guardar crea una revisión sin modificar la plantilla. La configuración no ejecuta órdenes ni consume materiales.
 
 Pruebas reproducibles: `python build.py`, `node test_model.js`, `python test_browser.py` y `python test_canvas.py` (Chromium y Playwright).

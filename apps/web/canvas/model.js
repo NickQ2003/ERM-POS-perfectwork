@@ -61,8 +61,15 @@ const NEXUS=(()=>{
  case 'adminCash.open':case 'adminCash.close':admin(a);{get(s.companies,d.company);let c=s.adminCash.find(c=>c.company===d.company&&c.open),n=cents(d.amount);if(action.endsWith('open')){check(!c,'Ya existe una caja administrativa abierta.');s.adminCash.push({id:uid(s,'CA'),company:d.company,open:true,opening:n,start:now()})}else{check(c,'No existe caja administrativa abierta.');Object.assign(c,{open:false,closing:n,end:now()})}break}
  case 'posCash.open':case 'posCash.close':{pos(a);let c=openCash(s,a.site.id),n=cents(d.amount);check(n>=0,'Importe no negativo requerido.');if(action.endsWith('open')){check(!c,'Ya hay caja abierta en esta sede.');s.posCash.push({id:uid(s,'CP'),site:a.site.id,open:true,opening:n,income:0,start:now()})}else{check(c,'No hay caja abierta.');Object.assign(c,{open:false,closing:n,difference:n-c.opening-c.income,end:now()})}break}
  case 'template.add':admin(a);result=uid(s,'WF');s.templates.push({id:result,name:text(d.name),versions:[]});break;
+ case 'template.archive':admin(a);{
+  const template=get(s.templates,d.id,'Plantilla no encontrada.');
+  check(!template.archived,'La plantilla ya fue retirada de la biblioteca.');
+  template.archived=true;
+  break
+ }
  case 'template.version':admin(a);{
   const template=get(s.templates,d.id),keys=new Set();
+  check(!template.archived,'La plantilla fue retirada de la biblioteca.');
   check(d.steps?.length,'Agrega etapas.');
   const steps=d.steps.map(step=>{
    const key=text(step.key);
@@ -91,7 +98,25 @@ const NEXUS=(()=>{
   template.versions.push(version);
   break
  }
- case 'route.version':admin(a);{let p=item();if(d.sku)check(p.variants.some(v=>v.sku===d.sku&&v.active),'SKU no pertenece al producto.');check(d.processes?.length>=1&&d.processes.length<=20,'Agrega entre 1 y 20 procesos.');let seen=new Set(),processes=d.processes.map(pr=>{check(!seen.has(pr.template),'Plantilla repetida.');seen.add(pr.template);let t=get(s.templates,pr.template),v=check(t.versions.find(v=>v.n===+pr.version),'Versión no disponible.');for(let key of Object.keys(pr.overrides||{}))check(v.steps.some(st=>st.key===key),'Etapa inválida.');return {...pr,version:+pr.version,enabled:!!pr.enabled}});let r=s.routes.find(r=>r.product===p.id&&r.sku===(d.sku||null));if(!r){r={product:p.id,sku:d.sku||null,versions:[]};s.routes.push(r)}r.versions.push({n:r.versions.length+1,processes});break}
+ case 'route.version':admin(a);{
+  const product=item(),sku=d.sku||null;
+  if(sku)check(product.variants.some(v=>v.sku===sku&&v.active),'SKU no pertenece al producto.');
+  check(d.processes?.length>=1&&d.processes.length<=20,'Agrega entre 1 y 20 procesos.');
+  const current=route(s,product.id,sku).record?.versions.at(-1)?.processes??[],seen=new Set();
+  const processes=d.processes.map(process=>{
+   check(!seen.has(process.template),'Plantilla repetida.');
+   seen.add(process.template);
+   const template=get(s.templates,process.template),number=Number(process.version);
+   check(!template.archived||current.some(p=>p.template===template.id&&p.version===number),'La plantilla fue retirada y solo puede mantenerse en su versión ya asignada.');
+   const version=check(template.versions.find(v=>v.n===number),'Versión no disponible.');
+   for(const key of Object.keys(process.overrides||{}))check(version.steps.some(step=>step.key===key),'Etapa inválida.');
+   return {...process,version:number,enabled:!!process.enabled}
+  });
+  let record=s.routes.find(r=>r.product===product.id&&r.sku===sku);
+  if(!record){record={product:product.id,sku,versions:[]};s.routes.push(record)}
+  record.versions.push({n:record.versions.length+1,processes});
+  break
+ }
  case 'bom.version':admin(a);variant(s,d.sku);check(d.components?.length,'Agrega componentes.');{let seen=new Set(),components=d.components.map(c=>{variant(s,c.sku);check(!seen.has(c.sku)&&c.sku!==d.sku,'Componente repetido o circular directo.');seen.add(c.sku);return {sku:c.sku,qty:num(c.qty,6,true),unit:text(c.unit)}}),b=s.boms.find(b=>b.sku===d.sku);if(!b){b={sku:d.sku,versions:[]};s.boms.push(b)}b.versions.push({n:b.versions.length+1,components});break}
  default:fail('Operación no reconocida.');
  }
