@@ -132,6 +132,11 @@ const NEXUS=(()=>{
   if(version.groups)return groupLinks(version.groups.map(group=>group.keys.filter(key=>active.has(key))));
   return version.links.filter(([from,to])=>active.has(from)&&active.has(to))
  }
- return {initial,actor,permit,visible,apply,quote,balance,variant,variants,offer,currentPrices,price,route,clone,openCash,num,cents,amount,stageLinks};
+ function withProcessVersion(process,version){
+  const keys=new Set(version.steps.map(step=>step.key));
+  const overrides=Object.fromEntries(Object.entries(process.overrides??{}).filter(([key])=>keys.has(key)));
+  return {...process,version:version.n,overrides}
+ }
+ return {initial,actor,permit,visible,apply,quote,balance,variant,variants,offer,currentPrices,price,route,clone,openCash,num,cents,amount,stageLinks,withProcessVersion};
 })();
 if(typeof module!=='undefined')module.exports=NEXUS;

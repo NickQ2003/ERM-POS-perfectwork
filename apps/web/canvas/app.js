@@ -51,20 +51,40 @@ function inventory(){let k=stockScope,b=M.balance(S,k),rs=S.reservations.filter(
  const libraryTemplates=()=>S.templates.filter(template=>!template.archived);
  const archivedLabel=template=>template.archived?tag('Fuera de la biblioteca','neutral'):'';
  const versionOptions=(template,current)=>template.versions.filter(v=>!template.archived||v.n===current).map(v=>[v.n,'v'+v.n]);
- function flowView(rev){return `<div class="flow">${rev.processes.map((pr,i)=>{let t=by(S.templates,pr.template),v=t.versions.find(v=>v.n===pr.version);return `<div class="process ${pr.enabled?'':'off'}"><div class="eyebrow">${String(i+1).padStart(2,'0')} · v${pr.version}</div><h3>${esc(t.name)}</h3>${tag(pr.enabled?'Proceso activo':'Omitido',pr.enabled?'':'neutral')}${archivedLabel(t)}${stageGroups(v).map((group,index)=>`<div class="item"><strong>${index+1} · ${esc(group.name)}</strong>${group.keys.map((key,j)=>{
-  const step=v.steps.find(s=>s.key===key),active=pr.enabled&&(pr.overrides[key]??step.enabled);
-  return `<div>${group.keys.length>1?esc(stageNumber(index,j,group.keys.length))+' ':''}${tag(active?'Incluida':'Omitida','neutral')}</div>`
+ const pendingTemplateVersion=(template,process)=>{
+  const latest=template.versions.at(-1);
+  return !template.archived&&latest?.n>process.version?latest:null
+ };
+ function flowView(rev,canReview=false){return `<div class="flow">${rev.processes.map((pr,i)=>{
+  const t=by(S.templates,pr.template),v=t.versions.find(v=>v.n===pr.version),update=pendingTemplateVersion(t,pr);
+  return `<div class="process ${pr.enabled?'':'off'}"><div class="eyebrow">${String(i+1).padStart(2,'0')} · Plantilla v${pr.version}</div><h3>${esc(t.name)}</h3>${tag(pr.enabled?'Proceso activo':'Omitido',pr.enabled?'':'neutral')}${archivedLabel(t)}
+  ${update?(canReview?btn('Revisar actualización a v'+update.n,'route.reviewTemplate',t.id,'small'):tag('v'+update.n+' disponible','warn')):''}
+  ${stageGroups(v).map((group,index)=>`<div class="item"><strong>${index+1} · ${esc(group.name)}</strong>${group.keys.map((key,j)=>{
+   const step=v.steps.find(s=>s.key===key),active=pr.enabled&&(pr.overrides[key]??step.enabled);
+   return `<div>${group.keys.length>1?esc(stageNumber(index,j,group.keys.length))+' ':''}${step.name!==group.name?esc(step.name)+' ':''}${tag(active?'Incluida':'Omitida','neutral')}</div>`
  }).join('')}</div>`).join('')}</div>`}).join('')}</div>`}
  function manufacturing(){
   const p=by(S.products,fabrication.product)||S.products[0];
   const sk=p.variants.some(v=>v.sku===fabrication.sku)?fabrication.sku:null;
-  const r=M.route(S,p.id,sk),rev=r.record?.versions.find(v=>String(v.n)===fabrication.routeVersion)||r.record?.versions.at(-1);
+  const r=M.route(S,p.id,sk),current=r.record?.versions.at(-1);
+  const rev=r.record?.versions.find(v=>String(v.n)===fabrication.routeVersion)||current;
   const b=S.boms.find(b=>b.sku===(sk||p.variants[0]?.sku)),bv=b?.versions.find(v=>String(v.n)===fabrication.bomVersion)||b?.versions.at(-1);
   const templates=libraryTemplates(),t=by(templates,fabrication.template)||templates[0];
+  const onRoute=current?.processes.find(process=>process.template===t?.id);
+  const update=onRoute?pendingTemplateVersion(t,onRoute):null;
+  const relation=t?.versions.length?`<div class="item row">
+   <div><strong>${esc(p.name)} · ${esc(sk||'Ruta base')}</strong><br>
+   <small>${onRoute?'La ruta seleccionada usa v'+onRoute.version+(update?'; v'+update.n+' disponible.':'.'):'Esta plantilla aún no forma parte de la ruta seleccionada.'}</small></div>
+   ${btn(update?'Revisar actualización a v'+update.n:onRoute?'Ver en esta ruta':'Agregar a esta ruta','route.reviewTemplate',t.id,'small')}
+  </div>`:'';
   const library=t?form(sel('Plantilla','template',opts(templates),t.id))+`<div class="item"><h3>${esc(t.name)}</h3>${t.versions.map(v=>`<div class="inset item"><b>Versión ${v.n}</b><p>${stageGroups(v).map(group=>esc(group.name)+(group.keys.length>1?' ('+group.keys.length+' variantes)':'')).join(' → ')}</p><small>${v.groups?'Conexiones automáticas':v.links.map(l=>l.map(k=>esc(v.steps.find(s=>s.key===k)?.name||k)).join(' → ')).join(' · ')}</small></div>`).join('')||'Sin versiones'}</div>`:empty('No hay plantillas en la biblioteca','Usa + Plantilla para crear un proceso.');
   return warn('Configuración de fabricación · no ejecuta órdenes, no reserva ni consume materiales.')
-   +panel('Biblioteca de procesos',library,btn('+ Plantilla','template.add')+(t?btn('+ Nueva versión visual','template.version',t.id,'primary')+btn('Eliminar de la biblioteca','template.archive',t.id,'danger'):''))
-   +panel('Ruta de producto',form(sel('Producto','fabProduct',opts(S.products.filter(p=>p.active)),p.id)+sel('Editar ruta para','fabSku',[['','Ruta base'],...p.variants.map(v=>[v.sku,v.sku])],sk||''))+`<div class="item row"><div>${tag(r.record?r.inherited?'Hereda ruta base':'Ruta propia / base':'Sin ruta','neutral')} ${rev?' · versión '+rev.n:''}</div>${r.record?`<label>Historial <select name="routeVersion">${options(r.record.versions.map(v=>[v.n,'v'+v.n]),rev.n)}</select></label>`:''}</div>`+(rev?flowView(rev):empty('Sin ruta','Crea una revisión de ruta.'))+`<div class="actions" style="margin-top:14px">${btn(sk?'Guardar ruta de la variante':'Guardar ruta base','route.edit')}${btn('Editar ruta en canvas','canvas.route','','primary')}</div>`)
+   +panel('Biblioteca de procesos',library+relation,btn('+ Plantilla','template.add')+(t?btn('+ Nueva versión visual','template.version',t.id,'primary')+btn('Eliminar de la biblioteca','template.archive',t.id,'danger'):''))
+   +panel('Ruta de producto',form(sel('Producto','fabProduct',opts(S.products.filter(p=>p.active)),p.id)+sel('Editar ruta para','fabSku',[['','Ruta base'],...p.variants.map(v=>[v.sku,v.sku])],sk||''))
+    +`<div class="item row"><div>${tag(!r.record?'Sin ruta':r.inherited?'Hereda ruta base':sk?'Ruta propia':'Ruta base','neutral')} ${rev?' · Revisión '+rev.n:''}</div>${r.record?`<label>Historial <select name="routeVersion">${options(r.record.versions.map(v=>[v.n,'v'+v.n]),rev.n)}</select></label>`:''}</div>`
+    +(rev&&rev!==current?info('Estás consultando una revisión anterior. Los cambios se guardan a partir de la ruta vigente.'):'')
+    +(rev?flowView(rev,rev===current):empty('Sin ruta','Agrega un proceso de la biblioteca y guarda la primera revisión.'))
+    +`<div class="actions" style="margin-top:14px">${btn(sk?'Guardar ruta de la variante':'Guardar ruta base','route.edit')}${btn('Editar ruta en canvas','canvas.route','','primary')}</div>`)
    +panel('Receta BOM · '+esc(sk||p.variants[0]?.sku||'Sin SKU'),bv?form(sel('Versión sellada','bomVersion',b.versions.map(v=>[v.n,'v'+v.n]),bv.n)+field('Cantidad a fabricar','bomQty','2','number',true,'min="0.000001" step="any"'))+`<div id="bomResult" style="margin-top:14px">${bomResult(bv,2)}</div>`:empty('Sin receta','Crea una versión sellada de materiales.'),btn('+ Versión BOM','bom.edit','','primary',!p.variants.length))
  }
 function bomResult(v,n){return table(['Insumo','Por unidad','Requerido','Unidad'],v.components.map(c=>[esc(vname(c.sku)),fmt(c.qty),fmt(Math.round(n*c.qty*1e6)/1e6),esc(c.unit)]))}
@@ -354,19 +374,41 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
   renderRows()
  }
  // Visual configuration editor for product routes. Layout coordinates are presentation-only.
- function visualRouteEditor(){
+ function visualRouteEditor(templateId){
   const p=by(S.products,fabrication.product),sk=fabrication.sku||null;
-  const old=M.route(S,p.id,sk).record?.versions.at(-1);
+  const route=M.route(S,p.id,sk),old=route.record?.versions.at(-1);
   let nodes=structuredClone(old?.processes||[]),selected=nodes[0]?.template,zoom=1,drag=null;
   const label=n=>by(S.templates,n.template).name;
   const getV=n=>by(S.templates,n.template).versions.find(v=>v.n===n.version);
+  function addProcess(template){
+   if(nodes.length>=20)throw Error('La ruta admite hasta 20 procesos. Quita uno antes de agregar otro.');
+   nodes.push({template:template.id,version:template.versions.at(-1).n,enabled:true,overrides:{}});
+   selected=template.id
+  }
+  let preview='';
+  if(templateId){
+   const template=by(libraryTemplates(),templateId);
+   if(!template?.versions.length)throw Error('La plantilla debe tener una versión disponible.');
+   const node=nodes.find(n=>n.template===template.id);
+   if(node){
+    selected=template.id;
+    const latest=pendingTemplateVersion(template,node);
+    if(latest){
+     Object.assign(node,M.withProcessVersion(node,latest));
+     preview=`Vista previa de v${latest.n}. Revisa los interruptores y guarda para aplicar el cambio.`
+    }
+   }else{
+    addProcess(template);
+    preview='Proceso agregado en el borrador. Guarda la revisión para incorporar la plantilla.'
+   }
+  }
   modal('Editor visual · '+esc(sk||'Ruta base'),`<p>Selecciona un proceso. En <strong>Etapas de este proceso</strong>, activa solo las variantes que usará esta ruta. Las flechas se actualizan al instante.</p>
    <div class="cv-toolbar"><button type="button" data-cv="add">＋ Agregar proceso</button><div class="cv-zoom"><button type="button" data-cv="minus" aria-label="Alejar">−</button><span id="cvZoom">100%</span><button type="button" data-cv="plus" aria-label="Acercar">＋</button></div></div>
-   <div id="cvMessage" class="muted" role="status"></div>
+   <div id="cvMessage" class="muted" role="status">${preview}</div>
    <div class="cv-workspace cv-route"><div class="cv-scroll"><div id="cvSpace"><div id="cvStage"></div></div></div><aside class="cv-inspector" id="cvInspector"></aside></div>
    <div id="cvProcessStages"></div>
-   <p class="muted">Al guardar se crea una revisión de ${sk?'este SKU':'la ruta base'}. No modifica las versiones de la plantilla.</p>`,()=>{
-    commit('route.version',{product:p.id,sku:sk,processes:nodes});
+   <p class="muted">${route.inherited?'Al guardar, este SKU tendrá una ruta propia y dejará de heredar la ruta base.':sk?'Al guardar se crea una revisión para este SKU.':'Al guardar se actualiza la ruta base y la de los SKU que la heredan.'} Las versiones de la plantilla se conservan.</p>`,()=>{
+    commit('route.version',{product:p.id,sku:sk,processes:nodes},sk?'Ruta del SKU guardada.':'Ruta base guardada. Los SKU que la heredan usan esta revisión.');
     fabrication.routeVersion=''
   },'Guardar revisión');
   dialog.classList.add('cv-dialog');
@@ -395,7 +437,9 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
    paint();
    const node=process(),i=nodes.indexOf(node);
    const template=node?by(S.templates,node.template):null;
+   const latest=template?pendingTemplateVersion(template,node):null;
    inspector.innerHTML=node?`<h3>${esc(label(node))}</h3>${archivedLabel(template)}<label class="field"><span>Versión fijada</span><select data-cv-field="version" ${template.archived?'disabled':''}>${options(versionOptions(template,node.version),node.version)}</select></label>
+    ${latest?`<button type="button" data-cv="update">Revisar v${latest.n}</button>`:''}
     <label class="checkline"><input type="checkbox" data-cv-field="enabled" ${node.enabled?'checked':''}> Proceso activo</label>
     <div class="actions"><button type="button" data-cv="left" ${i===0?'disabled':''}>← Antes</button><button type="button" data-cv="right" ${i===nodes.length-1?'disabled':''}>Después →</button></div>
     <button type="button" class="danger" data-cv="remove">Quitar proceso</button>`:'<h3>Procesos</h3><p>Agrega un proceso para configurar sus variantes.</p>';
@@ -411,6 +455,7 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
    const action=button.dataset.cv,node=process();
    msg('');
    if(action==='add'){
+    if(nodes.length>=20){msg('La ruta admite hasta 20 procesos. Quita uno antes de agregar otro.');return}
     const available=libraryTemplates().filter(t=>t.versions.length&&!nodes.some(n=>n.template===t.id));
     if(!available.length){msg('No quedan plantillas con versiones para agregar.');return}
     inspector.innerHTML=`<h3>Agregar proceso</h3><label class="field"><span>Plantilla</span><select id="cvTemplate">${options(opts(available),available[0].id)}</select></label><button type="button" class="primary" data-cv="addProcess">Incluir proceso</button>`;
@@ -418,9 +463,11 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
     return
    }
    if(action==='addProcess'){
-    const template=by(libraryTemplates(),dialog.querySelector('#cvTemplate').value);
-    nodes.push({template:template.id,version:template.versions.at(-1).n,enabled:true,overrides:{}});
-    selected=template.id
+    addProcess(by(libraryTemplates(),dialog.querySelector('#cvTemplate').value))
+   }else if(action==='update'){
+    const latest=pendingTemplateVersion(by(S.templates,node.template),node);
+    Object.assign(node,M.withProcessVersion(node,latest));
+    msg(`Vista previa de v${latest.n}. Guarda la revisión para aplicar el cambio.`)
    }else if(action==='remove'){
     nodes=nodes.filter(n=>n!==node);
     selected=nodes[0]?.template
@@ -437,7 +484,13 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
   inspector.addEventListener('change',event=>{
    const node=process(),target=event.target;
    if(target.dataset.cvField==='enabled'){node.enabled=target.checked;paint();paintStages();return}
-   if(target.dataset.cvField==='version'){node.version=Number(target.value);node.overrides={};paintStages();paint()}
+   if(target.dataset.cvField==='version'){
+    const version=by(S.templates,node.template).versions.find(v=>v.n===Number(target.value));
+    Object.assign(node,M.withProcessVersion(node,version));
+    redraw();
+    inspector.querySelector('[data-cv-field=version]').focus();
+    msg(`Vista previa de v${version.n}. Guarda la revisión para aplicar el cambio.`)
+   }
   },{signal});
   stages.addEventListener('change',event=>{
    const key=event.target.dataset.override;
@@ -474,6 +527,12 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
   redraw();
  }
 
+ function routeStepOptions(version,overrides){
+  return version.steps.map(step=>`<label class="checkline"><input type="checkbox" data-step="${esc(step.key)}" ${Object.hasOwn(overrides,step.key)?'data-explicit':''} ${(overrides[step.key]??step.enabled)?'checked':''}>${esc(step.name)}</label>`).join('')
+ }
+ function routeOverrides(row){
+  return Object.fromEntries([...row.querySelectorAll('[data-step][data-explicit]')].map(input=>[input.dataset.step,input.checked]))
+ }
  function routeEditor(){
   const p=by(S.products,fabrication.product),sk=fabrication.sku||null;
   const old=M.route(S,p.id,sk).record?.versions.at(-1)?.processes??[];
@@ -482,12 +541,12 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
    const pr=old.find(process=>process.template===t.id),v=t.versions.find(v=>v.n===pr?.version)||t.versions.at(-1);
    return `<div class="inset routeEdit" data-template="${esc(t.id)}"><div class="row"><b>${esc(t.name)}</b>${archivedLabel(t)}${check('Incluir en ruta','include',!!pr)}</div>
    ${form(field('Posición','position',pr?old.indexOf(pr)+1:i+old.length+1,'number',true,'min="1" step="1"')+sel('Versión','processVersion',versionOptions(t,pr?.version),v.n))}
-   ${check('Proceso activo','enabled',pr?.enabled??true)}<div class="stepOverrides">${v.steps.map(st=>`<label class="checkline"><input type="checkbox" data-step="${esc(st.key)}" ${(pr?.overrides[st.key]??st.enabled)?'checked':''}>${esc(st.name)}</label>`).join('')}</div></div>`
+   ${check('Proceso activo','enabled',pr?.enabled??true)}<div class="stepOverrides">${routeStepOptions(v,pr?.overrides??{})}</div></div>`
   }).join('');
   modal('Nueva revisión · '+esc(sk||'Ruta base'),`<p>Ordena procesos por posición. Selecciona una versión concreta; puedes omitir procesos y pasos. Se guarda una revisión nueva.</p><div id="routeRows" class="stack">${rows||empty('No hay procesos disponibles','Crea una plantilla con al menos una versión en la biblioteca.')}</div>`,()=>{
    const processes=[...dialog.querySelectorAll('.routeEdit')].filter(e=>e.querySelector('[name=include]').checked).sort((a,b)=>+a.querySelector('[name=position]').value-+b.querySelector('[name=position]').value).map(e=>({
     template:e.dataset.template,version:+e.querySelector('[name=processVersion]').value,enabled:e.querySelector('[name=enabled]').checked,
-    overrides:Object.fromEntries([...e.querySelectorAll('[data-step]')].map(x=>[x.dataset.step,x.checked]))
+    overrides:routeOverrides(e)
    }));
    commit('route.version',{product:p.id,sku:sk,processes});
    fabrication.routeVersion=''
@@ -537,7 +596,7 @@ case 'release':confirm('Liberar reserva','Se restituye la cantidad completa al d
   },'Eliminar de la biblioteca');
   return
  }
-  case 'template.version':stageTemplateEditor(id);return;case 'canvas.route':visualRouteEditor();return;case 'route.edit':routeEditor();return;case 'bom.edit':bomEditor();return;
+  case 'template.version':stageTemplateEditor(id);return;case 'canvas.route':visualRouteEditor();return;case 'route.reviewTemplate':visualRouteEditor(id);return;case 'route.edit':routeEditor();return;case 'bom.edit':bomEditor();return;
 case 'adminCash.open':case 'adminCash.close':edit(a.endsWith('open')?'Declarar apertura · '+esc(cname(id)):'Declarar cierre · '+esc(cname(id)),field('Importe declarado COP','amount','50000','number',true,'step="0.01"'),a,d=>({...d,company:id}));return;
 case 'company.add':edit('Nueva empresa',field('Nombre','name')+field('Modelo comercial','kind'),a);return;
 case 'owner.add':edit('Nuevo titular persona natural',field('Nombre de referencia','name'),a);return;case 'location.add':edit('Nueva ubicación',field('Nombre','name'),a);return;
@@ -565,7 +624,14 @@ root.addEventListener('click',e=>{let b=e.target.closest('button[data-action]');
 root.addEventListener('change',e=>{let t=e.target;try{if(t.id==='context'){context=t.value;notice=null;render()}else if(t.id==='sku'){sku=t.value;render()}else if(t.name==='stockOwner'||t.name==='stockLoc'||t.name==='stockSku'){stockScope[({stockOwner:'owner',stockLoc:'loc',stockSku:'sku'})[t.name]]=t.value;render()}else if(t.name==='fabProduct'){fabrication.product=t.value;fabrication.sku='';fabrication.routeVersion='';fabrication.bomVersion='';render()}else if(t.name==='fabSku'){fabrication.sku=t.value;fabrication.routeVersion='';fabrication.bomVersion='';render()}else if(['template','routeVersion','bomVersion'].includes(t.name)){fabrication[t.name]=t.value;render()}else if(t.dataset.cartqty){let i=cart.find(i=>i.sku===t.dataset.cartqty);i.qty=M.num(t.value,6,true);let a=site();let subtotal=x=>{try{return M.amount(x.qty,M.price(S,x.sku,a.company,'pos'))}catch{return null}};let line=[...root.querySelectorAll('[data-lineprice]')].find(x=>x.dataset.lineprice===i.sku);line.textContent=money(subtotal(i));$('#cartTotal').textContent=money(cart.reduce((n,x)=>n+(subtotal(x)||0),0))}}catch(e){notice={error:true,text:e.message};render()}});
 root.addEventListener('input',e=>{let t=e.target;if(t.id==='filter'){filter=t.value;let pos=t.selectionStart;render();let f=$('#filter');f.focus();f.setSelectionRange(pos,pos)}else if(t.name==='bomQty'){let p=by(S.products,fabrication.product),b=S.boms.find(b=>b.sku===(fabrication.sku||p.variants[0]?.sku)),v=b?.versions.find(v=>String(v.n)===fabrication.bomVersion)||b?.versions.at(-1);if(v&&Number(t.value)>0)$('#bomResult').innerHTML=bomResult(v,Number(t.value));else if($('#bomResult'))$('#bomResult').innerHTML='<p class="muted">Introduce una cantidad positiva.</p>'}});
 dialog.addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-close')){dialog.close();return}let a=b.dataset.action;if(!a)return;let id=b.dataset.id;if(a==='modal.line'){$('#lines').insertAdjacentHTML('beforeend',lineEditor());return}if(a==='modal.remove'){b.closest('.lineEdit,.bomEdit').remove();return}if(a==='modal.bom'){$('#bomRows').insertAdjacentHTML('beforeend',`<div class="inset bomEdit">${form(sel('Insumo','componentSku',vopts().filter(v=>v[0]!==id),'')+field('Cantidad por unidad','componentQty','1','number',true,'min="0.000001" step="any"')+field('Unidad','componentUnit','m'))}${btn('Quitar','modal.remove','','small danger')}</div>`);return}dialog.close();guarded(a,id)});
- dialog.addEventListener('change',e=>{let t=e.target;if(t.name==='processVersion'){let row=t.closest('.routeEdit'),v=by(S.templates,row.dataset.template).versions.find(v=>v.n===+t.value);row.querySelector('.stepOverrides').innerHTML=v.steps.map(st=>`<label class="checkline"><input type="checkbox" data-step="${esc(st.key)}" ${st.enabled?'checked':''}>${esc(st.name)}</label>`).join('')}});
+ dialog.addEventListener('change',e=>{
+  const target=e.target;
+  if(target.hasAttribute('data-step'))target.setAttribute('data-explicit','');
+  if(target.name==='processVersion'){
+   const row=target.closest('.routeEdit'),version=by(S.templates,row.dataset.template).versions.find(v=>v.n===Number(target.value));
+   row.querySelector('.stepOverrides').innerHTML=routeStepOptions(version,M.withProcessVersion({overrides:routeOverrides(row)},version).overrides)
+  }
+ });
  dialog.addEventListener('submit',async e=>{e.preventDefault();let f=e.target,data=Object.fromEntries(new FormData(f).entries());let submit=f.querySelector('[type=submit]');submit.disabled=true;try{await modalHandler(data);dialog.close();render()}catch(err){$('#modalError').innerHTML=`<div class="notice error">${esc(err.message||String(err))}</div>`;submit.disabled=false}});
  document.addEventListener('click',e=>{
   const preset=e.target.closest('[data-login-preset]');

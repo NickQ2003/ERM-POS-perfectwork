@@ -39,7 +39,25 @@ run('Producto y SKU nuevos; duplicado rechazado',()=>{product=doIt(O,'product.ad
 run('Baja conserva historia y retira publicación',()=>{doIt(O,'publication.set',{sku,company:'pw',channel:'pos',published:true});doIt(O,'product.disable',{product});assert(!M.offer(S,sku,'pw','pos').published)});
 run('Cliente inactivo no puede usarse en borrador nuevo',()=>{doIt(O,'customer.disable',{id:'cl1'});deny(O,'draft.create',{company:'pw',channel:'pos',customer:'cl1',items:[{sku:K.sku,qty:1}]},/baja/);assert(S.orders.some(o=>o.customer==='cl1'))});
 run('Herencia de ruta base y personalización independiente',()=>{let base=M.route(S,'p2','DEMO-PEN-001');assert(base.inherited);let pr=M.clone(base.record.versions.at(-1).processes);pr[0].enabled=false;doIt(O,'route.version',{product:'p2',sku:'DEMO-PEN-001',processes:pr});assert(!M.route(S,'p2','DEMO-PEN-001').inherited);assert(M.route(S,'p2',null).record.versions[0].processes[0].enabled)});
-run('Versiones de plantilla no cambian ruta fijada',()=>{doIt(O,'template.version',{id:'w1',steps:[{key:'x',name:'Nueva',enabled:true}],links:[]});assert.equal(S.templates[0].versions.length,2);assert.equal(M.route(S,'p2',null).record.versions[0].processes[0].version,1)});
+ run('Versiones de plantilla no cambian ruta fijada',()=>{doIt(O,'template.version',{id:'w1',steps:[{key:'x',name:'Nueva',enabled:true}],links:[]});assert.equal(S.templates[0].versions.length,2);assert.equal(M.route(S,'p2',null).record.versions[0].processes[0].version,1)});
+ run('Actualizar una versión conserva solo los ajustes de las etapas que siguen existiendo',()=>{
+  const process={template:'w1',version:1,enabled:true,overrides:{arte:false,archivo:true}};
+  const version={n:2,steps:[{key:'arte',enabled:true},{key:'nuevo',enabled:true}]};
+  assert.deepEqual(M.withProcessVersion(process,version),{template:'w1',version:2,enabled:true,overrides:{arte:false}});
+  assert.deepEqual(process.overrides,{arte:false,archivo:true})
+ });
+ run('Actualizar la ruta base alcanza al SKU que hereda y respeta la ruta propia',()=>{
+  let s=M.initial();
+  const initial=[{template:'w1',version:1,enabled:true,overrides:{}}];
+  s=M.apply(s,O,'route.version',{product:'p1',processes:initial}).state;
+  s=M.apply(s,O,'route.version',{product:'p1',sku:'DEMO-TAR-001',processes:initial}).state;
+  s=M.apply(s,O,'template.version',{id:'w1',steps:[{key:'arte',name:'Arte',enabled:true}],links:[]}).state;
+  const next=[{...initial[0],version:2}];
+  s=M.apply(s,O,'route.version',{product:'p1',processes:next}).state;
+  assert.equal(M.route(s,'p1','DEMO-TAR-001').record.versions.at(-1).processes[0].version,1);
+  assert.equal(M.route(s,'p1','DEMO-TAR-002').record.versions.at(-1).processes[0].version,2);
+  assert.equal(M.route(s,'p1',null).record.versions[0].processes[0].version,1)
+ });
 run('BOM versionada no toca stock',()=>{let before=M.balance(S,K);doIt(O,'bom.version',{sku:'DEMO-PEN-001',components:[{sku:'DEMO-LONA-MP',qty:1.4,unit:'m'}]});assert.equal(S.boms[0].versions.length,2);assert.deepEqual(M.balance(S,K),before)});
  run('Transición a etapa inexistente bloqueada',()=>deny(O,'template.version',{id:'w1',steps:[{key:'a',name:'A'}],links:[['a','b']]},/Transición/));
  run('Las etapas agrupadas abren y reúnen ramas sin editar flechas',()=>{

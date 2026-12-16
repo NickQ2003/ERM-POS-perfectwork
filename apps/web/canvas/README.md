@@ -50,6 +50,8 @@ Desde Fabricación, `+ Nueva versión visual` permite nombrar cada etapa y elegi
 
 **Eliminar de la biblioteca** retira la plantilla seleccionada del catálogo de procesos disponibles. Las rutas que ya la usan conservan la versión fijada.
 
-En `Editar ruta en canvas`, selecciona el SKU, el proceso y la versión de la plantilla. Usa los interruptores sobre las variantes para definir qué necesita ese SKU. El diagrama conecta solo las variantes activas y salta los grupos completamente omitidos. Guardar crea una revisión sin modificar la plantilla. La configuración no ejecuta órdenes ni consume materiales.
+Selecciona **Ruta base** o un SKU. Con **Agregar a esta ruta** puedes incorporar la plantilla seleccionada en la biblioteca. Si la ruta ya usa una versión anterior, pulsa **Revisar actualización**: Canvas carga la nueva configuración en el editor, conserva los interruptores de las etapas que siguen existiendo y aplica el cambio al pulsar **Guardar revisión**. Actualizar la ruta base llega a los SKU que la heredan; un SKU con ruta propia conserva su revisión.
+
+En **Editar ruta en canvas**, usa los interruptores para definir qué variantes de etapa necesita el producto o SKU. El diagrama conecta las variantes activas y salta los grupos completamente omitidos. La configuración no ejecuta órdenes ni consume materiales.
 
 Pruebas reproducibles: `python build.py`, `node test_model.js`, `python test_browser.py` y `python test_canvas.py` (Chromium y Playwright).
