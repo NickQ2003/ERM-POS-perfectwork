@@ -69,3 +69,76 @@ dialog.cv-dialog{width:min(1180px,calc(100vw - 20px));max-height:94vh}.cv-dialog
 .login-error:empty { display: none; }
 .session-actions { margin-top: 10px; }
 .quick-guide li + li { margin-top: 8px; }
+.stage-group-row h3 { margin: 0 0 8px; }
+.stage-group-row .actions { margin-top: 8px; }
+.stage-group-row summary { cursor: pointer; margin: 8px 0; color: var(--accent); }
+#stageGroupRows { margin-bottom: 12px; }
+.stage-scroll {
+  max-height: 360px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #f5f8f6;
+}
+.stage-graph { position: relative; display: flex; }
+.stage-graph svg { position: absolute; inset: 0; pointer-events: none; }
+.stage-graph path[data-stage-link] { stroke: #48745d; stroke-width: 2; fill: none; }
+.stage-graph marker { fill: #48745d; }
+.stage-column { position: relative; flex: 0 0 220px; padding: 12px 10px 0; }
+.stage-column h4 {
+  height: 30px;
+  margin: 0 0 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stage-branch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 164px;
+  height: 48px;
+  margin-bottom: 10px;
+  padding: 6px 8px;
+  border: 1px solid #a4bdb0;
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 12px;
+}
+.stage-branch > span {
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.stage-branch.stage-off { background: #eef1ef; border-style: dashed; color: var(--muted); }
+.stage-switch { position: relative; flex: 0 0 40px; height: 28px; cursor: pointer; }
+.stage-switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: inherit; }
+.stage-switch span {
+  display: block;
+  position: absolute;
+  inset: 3px 0;
+  border-radius: 12px;
+  background: #687b72;
+  pointer-events: none;
+}
+.stage-switch span::before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+}
+.stage-switch input:checked + span { background: var(--accent); }
+.stage-switch input:checked + span::before { transform: translateX(18px); }
+.stage-switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 3px; }
+.stage-switch input:disabled + span { opacity: .55; }
+.cv-route.cv-workspace, .cv-route .cv-scroll { min-height: 132px; }
+.cv-route .cv-scroll { max-height: 210px; }

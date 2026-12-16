@@ -75,25 +75,18 @@ with sync_playwright() as p:
  def extra1():
    nav('manufacturing');click('template.add');fill('name','Almanaques');submit();click('template.version')
    editor=page.locator('dialog')
-   expect(editor.locator('.cv-node')).to_have_count(1)
-   expect(editor.locator('textarea')).to_have_count(0)
-   editor.locator('[data-cv-field=name]').fill('Preparar diseño')
+   expect(editor.locator('.stage-column')).to_have_count(1)
+   editor.get_by_label('Nombre de la etapa').first.fill('Preparar diseño')
    editor.get_by_role('button',name='Agregar etapa').click()
-   editor.locator('[data-cv-field=name]').fill('Impresión')
-   editor.get_by_label('Activa por defecto').uncheck()
-   editor.locator('.cv-node').first.click()
-   connect=editor.get_by_role('button',name='Agregar transición')
-   expect(connect).to_be_disabled()
-   editor.get_by_label('Etapa de destino').select_option(label='Impresión')
-   connect.click()
-   expect(editor.locator('.cv-lines path[marker-end]')).to_have_count(1)
-   expect(editor.locator('.cv-edge-list')).to_contain_text('Impresión')
-   expect(editor.get_by_label('Etapa de destino').locator('option',has_text='Impresión')).to_have_count(0)
+   editor.get_by_label('Nombre de la etapa').last.fill('Impresión')
+   editor.get_by_label('Cantidad de variantes').last.fill('6')
+   expect(editor.locator('.stage-column').last).to_contain_text('2.06 · Impresión')
+   expect(editor.locator('[data-stage-link]')).to_have_count(6)
    submit()
    version=next(t for t in state()['templates'] if t['name']=='Almanaques')['versions'][0]
-   assert [(s['name'],s['enabled']) for s in version['steps']]==[('Preparar diseño',True),('Impresión',False)]
-   assert version['links']==[[s['key'] for s in version['steps']]]
-   expect(page.locator('main')).to_contain_text('Preparar diseño → Impresión')
+   assert [len(g['keys']) for g in version['groups']]==[1,6]
+   assert version['links']==[[version['steps'][0]['key'],s['key']] for s in version['steps'][1:]]
+   expect(page.locator('main')).to_contain_text('Preparar diseño → Impresión (6 variantes)')
    click('bom.edit');submit();expect(page.locator('main [name=bomVersion]')).to_have_value('2')
  test('Primera versión visual de una plantilla y nueva BOM sellada',extra1)
  def extra2():

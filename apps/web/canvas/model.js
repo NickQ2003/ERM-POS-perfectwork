@@ -61,13 +61,52 @@ const NEXUS=(()=>{
  case 'adminCash.open':case 'adminCash.close':admin(a);{get(s.companies,d.company);let c=s.adminCash.find(c=>c.company===d.company&&c.open),n=cents(d.amount);if(action.endsWith('open')){check(!c,'Ya existe una caja administrativa abierta.');s.adminCash.push({id:uid(s,'CA'),company:d.company,open:true,opening:n,start:now()})}else{check(c,'No existe caja administrativa abierta.');Object.assign(c,{open:false,closing:n,end:now()})}break}
  case 'posCash.open':case 'posCash.close':{pos(a);let c=openCash(s,a.site.id),n=cents(d.amount);check(n>=0,'Importe no negativo requerido.');if(action.endsWith('open')){check(!c,'Ya hay caja abierta en esta sede.');s.posCash.push({id:uid(s,'CP'),site:a.site.id,open:true,opening:n,income:0,start:now()})}else{check(c,'No hay caja abierta.');Object.assign(c,{open:false,closing:n,difference:n-c.opening-c.income,end:now()})}break}
  case 'template.add':admin(a);result=uid(s,'WF');s.templates.push({id:result,name:text(d.name),versions:[]});break;
- case 'template.version':admin(a);{let t=get(s.templates,d.id),keys=new Set();check(d.steps?.length,'Agrega etapas.');let steps=d.steps.map(st=>{let key=text(st.key);check(!keys.has(key),'Clave de etapa duplicada.');keys.add(key);return {key,name:text(st.name),enabled:!!st.enabled}});let seen=new Set(),links=(d.links||[]).map(([a,b])=>{check(keys.has(a)&&keys.has(b)&&!seen.has(a+'>'+b),'Transición inválida o duplicada.');seen.add(a+'>'+b);return [a,b]});t.versions.push({n:t.versions.length+1,steps,links});break}
+ case 'template.version':admin(a);{
+  const template=get(s.templates,d.id),keys=new Set();
+  check(d.steps?.length,'Agrega etapas.');
+  const steps=d.steps.map(step=>{
+   const key=text(step.key);
+   check(!keys.has(key),'Clave de etapa duplicada.');
+   keys.add(key);
+   return {key,name:text(step.name,'Escribe el nombre de la etapa.'),enabled:!!step.enabled}
+  });
+  const version={n:template.versions.length+1,steps};
+  if(d.groups){
+   const remaining=new Set(keys);
+   version.groups=d.groups.map(group=>{
+    check(group.keys.length,'Cada etapa debe tener al menos una alternativa.');
+    for(const key of group.keys)check(remaining.delete(key),'Cada alternativa debe pertenecer a una sola etapa.');
+    return {name:text(group.name,'Escribe el nombre de la etapa.'),keys:group.keys}
+   });
+   check(!remaining.size,'Incluye todas las alternativas en una etapa.');
+   version.links=groupLinks(version.groups.map(group=>group.keys))
+  }else{
+   const seen=new Set();
+   version.links=(d.links||[]).map(([a,b])=>{
+    check(keys.has(a)&&keys.has(b)&&!seen.has(a+'>'+b),'Transición inválida o duplicada.');
+    seen.add(a+'>'+b);
+    return [a,b]
+   })
+  }
+  template.versions.push(version);
+  break
+ }
  case 'route.version':admin(a);{let p=item();if(d.sku)check(p.variants.some(v=>v.sku===d.sku&&v.active),'SKU no pertenece al producto.');check(d.processes?.length>=1&&d.processes.length<=20,'Agrega entre 1 y 20 procesos.');let seen=new Set(),processes=d.processes.map(pr=>{check(!seen.has(pr.template),'Plantilla repetida.');seen.add(pr.template);let t=get(s.templates,pr.template),v=check(t.versions.find(v=>v.n===+pr.version),'Versión no disponible.');for(let key of Object.keys(pr.overrides||{}))check(v.steps.some(st=>st.key===key),'Etapa inválida.');return {...pr,version:+pr.version,enabled:!!pr.enabled}});let r=s.routes.find(r=>r.product===p.id&&r.sku===(d.sku||null));if(!r){r={product:p.id,sku:d.sku||null,versions:[]};s.routes.push(r)}r.versions.push({n:r.versions.length+1,processes});break}
  case 'bom.version':admin(a);variant(s,d.sku);check(d.components?.length,'Agrega componentes.');{let seen=new Set(),components=d.components.map(c=>{variant(s,c.sku);check(!seen.has(c.sku)&&c.sku!==d.sku,'Componente repetido o circular directo.');seen.add(c.sku);return {sku:c.sku,qty:num(c.qty,6,true),unit:text(c.unit)}}),b=s.boms.find(b=>b.sku===d.sku);if(!b){b={sku:d.sku,versions:[]};s.boms.push(b)}b.versions.push({n:b.versions.length+1,components});break}
  default:fail('Operación no reconocida.');
  }
  s.audit.push({id:uid(s,'EVT'),action,actor:a.u.id,site:a.site?.id||null,date:now()});return {state:s,result};}
  function visible(s,session){let a=actor(s,session);if(a.site)return ['home','sale','posOrders','posCash'];if(a.owner)return ['home','catalog','customers','orders','inventory','manufacturing','adminCash','companies','identity','audit'];let x=['home'];if(a.grants.some(g=>g.perm==='cash:read'))x.push('adminCash');if(permit(a,'users:read','*')||permit(a,'roles:read','*'))x.push('identity');return x}
- return {initial,actor,permit,visible,apply,quote,balance,variant,variants,offer,currentPrices,price,route,clone,openCash,num,cents,amount};
+ function groupLinks(groups){
+  const active=groups.filter(keys=>keys.length);
+  return active.slice(1).flatMap((keys,index)=>active[index].flatMap(from=>keys.map(to=>[from,to])))
+ }
+ function stageLinks(version,overrides={},processEnabled=true){
+  if(!processEnabled)return [];
+  const active=new Set(version.steps.filter(step=>overrides[step.key]??step.enabled).map(step=>step.key));
+  if(version.groups)return groupLinks(version.groups.map(group=>group.keys.filter(key=>active.has(key))));
+  return version.links.filter(([from,to])=>active.has(from)&&active.has(to))
+ }
+ return {initial,actor,permit,visible,apply,quote,balance,variant,variants,offer,currentPrices,price,route,clone,openCash,num,cents,amount,stageLinks};
 })();
 if(typeof module!=='undefined')module.exports=NEXUS;

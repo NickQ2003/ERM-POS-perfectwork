@@ -1,19 +1,89 @@
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
-pdir=Path(__file__).parent
-with sync_playwright() as p:
- b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox']); page=b.new_page(viewport={'width':1440,'height':950}); page.set_default_timeout(3500); errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
- page.evaluate('''()=>{let m=new Map;Object.defineProperty(window,'localStorage',{value:{getItem:k=>m.get(k)||null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)}})}''');page.set_content((pdir/'NEXUS_Demo.html').read_text())
- def act(a):page.locator(f'button[data-action="{a}"]').first.click()
- def cv(a):page.locator(f'button[data-cv="{a}"]').click()
- def state():return page.evaluate("JSON.parse(localStorage.getItem('nexus-demo-v2'))")
- def save():page.locator('dialog [type=submit]').click();expect(page.locator('dialog')).not_to_be_visible()
- page.locator('#loginForm [type=submit]').click()
- page.locator('aside [data-id=manufacturing]').click();act('template.version');expect(page.locator('.cv-node').first).to_be_visible();before=page.locator('.cv-node').count();cv('add');page.locator('[data-cv-field=name]').fill('Control de calidad');page.locator('[data-cv-field=name]').press('Tab');expect(page.locator('.cv-node').last).to_contain_text('Control de calidad');print('PASS agregar y editar etapa')
- cv('connect');page.locator('.cv-node').first.click();expect(page.locator('#cvMessage')).to_have_text('Transición agregada.');print('PASS conexión interactiva')
- node=page.locator('.cv-node').last;box=node.bounding_box();page.mouse.move(box['x']+50,box['y']+35);page.mouse.down();page.mouse.move(box['x']+80,box['y']+105,steps=8);page.mouse.up();assert node.bounding_box()['y']>box['y']+30;print('PASS arrastrar nodo')
- cv('minus');expect(page.locator('#cvZoom')).to_have_text('90%');cv('plus');page.screenshot(path=str(pdir/'canvas-plantilla.png'));save();st=state();w=st['templates'][0];assert len(w['versions'][-1]['steps'])==before+1 and len(w['versions'][-2]['steps'])==before;print('PASS zoom y versión inmutable')
- page.locator('[name=fabSku]').select_option('DEMO-PEN-001');act('canvas.route');expect(page.locator('.cv-node').first).to_be_visible();first=page.locator('.cv-node').first.get_attribute('data-node');page.locator('.cv-node').first.click();page.locator('[data-cv-field=enabled]').uncheck();cv('right');assert page.locator('.cv-node').nth(1).get_attribute('data-node')==first;page.screenshot(path=str(pdir/'canvas-ruta.png'));save();st=state();r=next(r for r in st['routes'] if r['sku']=='DEMO-PEN-001');assert r['versions'][-1]['processes'][1]['template']==first and not r['versions'][-1]['processes'][1]['enabled'];base=next(r for r in st['routes'] if r['product']==r['product'] and r['sku'] is None);assert base['versions'][-1]['processes'][0]['template']==first;print('PASS ruta SKU independiente, orden y omisión')
- act('canvas.route');cv('remove');cv('remove');page.locator('dialog [type=submit]').click();expect(page.locator('#modalError')).to_contain_text('Agrega entre 1 y 20 procesos');page.locator('dialog [data-close]').first.click();print('PASS validación de ruta vacía')
- act('template.version');cv('add');page.locator('dialog [data-close]').first.click();assert len(state()['templates'][0]['versions'])==len(w['versions']);print('PASS cancelar sin guardar')
- assert not errors, errors;print('PASS sin errores JavaScript');b.close()
+
+directory = Path(__file__).parent
+with sync_playwright() as playwright:
+    browser = playwright.chromium.launch(executable_path='/usr/bin/chromium', args=['--no-sandbox'])
+    page = browser.new_page(viewport={'width': 1440, 'height': 950})
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.evaluate("""()=>{let m=new Map;Object.defineProperty(window,'localStorage',{value:{
+        getItem:k=>m.get(k)||null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)}})}""")
+    page.set_content((directory / 'NEXUS_Demo.html').read_text())
+
+    def action(name):
+        page.locator(f'button[data-action="{name}"]').first.click()
+
+    def canvas(name):
+        page.locator(f'button[data-cv="{name}"]').click()
+
+    def state():
+        return page.evaluate("JSON.parse(localStorage.getItem('nexus-demo-v2'))")
+
+    def save():
+        page.locator('dialog [type=submit]').click()
+        expect(page.locator('dialog')).not_to_be_visible()
+
+    page.locator('#loginForm [type=submit]').click()
+    page.locator('aside [data-id=manufacturing]').click()
+    action('template.version')
+    editor = page.locator('dialog')
+    expect(editor.get_by_text('La versión anterior y sus conexiones se conservan.', exact=False)).to_be_visible()
+    editor.get_by_label('Cantidad de variantes').nth(1).fill('6')
+    editor.locator('[data-stage-group="1"] summary').click()
+    editor.get_by_label('Nombre de 2.03').fill('Impresión digital')
+    editor.get_by_role('button', name='Agregar etapa').click()
+    editor.get_by_label('Nombre de la etapa').last.fill('Control de calidad')
+    expect(editor.locator('.stage-column').nth(1)).to_contain_text('2.06 · Preparar archivo')
+    expect(editor.locator('[data-stage-link]')).to_have_count(12)
+    page.screenshot(path=str(directory / 'canvas-plantilla.png'))
+    save()
+    template = state()['templates'][0]
+    assert [len(version['steps']) for version in template['versions']] == [2, 8]
+    print('PASS generación y reconexión automática conservando la versión original')
+
+    page.locator('[name=fabSku]').select_option('DEMO-PEN-001')
+    action('canvas.route')
+    editor.get_by_label('Versión fijada').select_option('2')
+    switch = editor.get_by_role('switch', name='2.01 · Preparar archivo')
+    switch.uncheck()
+    expect(switch).not_to_be_checked()
+    expect(switch).to_be_focused()
+    expect(editor.locator('[data-stage-link]')).to_have_count(10)
+    for index in range(2, 7):
+        name = 'Impresión digital' if index == 3 else 'Preparar archivo'
+        editor.get_by_role('switch', name=f'2.{index:02} · {name}').uncheck()
+    expect(editor.locator('[data-stage-link]')).to_have_count(1)
+    editor.get_by_role('switch', name='2.03 · Impresión digital').check()
+    expect(editor.locator('[data-stage-link]')).to_have_count(2)
+    page.screenshot(path=str(directory / 'canvas-ruta.png'))
+    save()
+    routes = state()['routes']
+    sku_route = next(route for route in routes if route['sku'] == 'DEMO-PEN-001')
+    base = next(route for route in routes if route['product'] == sku_route['product'] and route['sku'] is None)
+    assert base['versions'][-1]['processes'][0]['version'] == 1
+    process = sku_route['versions'][-1]['processes'][0]
+    alternatives = template['versions'][-1]['groups'][1]['keys']
+    assert process['version'] == 2
+    assert [process['overrides'][key] for key in alternatives] == [False, False, True, False, False, False]
+    print('PASS interruptores por SKU, reconexión y ruta base intacta')
+
+    action('canvas.route')
+    expect(editor.get_by_role('switch', name='2.03 · Impresión digital')).to_be_checked()
+    expect(editor.get_by_role('switch', name='2.01 · Preparar archivo')).not_to_be_checked()
+    canvas('right')
+    expect(editor.locator('.cv-node').nth(1)).to_contain_text('Preparación')
+    canvas('remove')
+    canvas('remove')
+    editor.locator('[type=submit]').click()
+    expect(editor.locator('#modalError')).to_contain_text('Agrega entre 1 y 20 procesos')
+    editor.get_by_role('button', name='Cancelar').click()
+    print('PASS reabrir la revisión, reordenar, validar y cancelar')
+
+    action('template.version')
+    editor.get_by_role('button', name='Agregar etapa').click()
+    editor.get_by_role('button', name='Cancelar').click()
+    assert state()['templates'][0] == template
+    assert not errors, errors
+    print('PASS cancelar la plantilla sin guardar; sin errores de JavaScript')
+    browser.close()

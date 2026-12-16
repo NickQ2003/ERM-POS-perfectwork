@@ -48,7 +48,10 @@ let r=M.route(S,p.id,v.sku),b=S.boms.find(b=>b.sku===v.sku);return `<div class="
 function customers(){let xs=S.customers.filter(c=>c.name.toLowerCase().includes(filter.toLowerCase()));return panel('Directorio global',`<input id="filter" aria-label="Buscar cliente" placeholder="Buscar cliente" value="${esc(filter)}" style="margin-bottom:14px">`+table(['Cliente','Estado','Acciones'],xs.map(c=>[esc(c.name),tag(c.active?'Activo':'Dado de baja',c.active?'':'neutral'),c.active?btn('Editar','customer.edit',c.id,'small')+' '+btn('Dar de baja','customer.disable',c.id,'small danger'):'—'])),btn('+ Nuevo cliente','customer.add','','primary'))}
 function orders(){let xs=S.orders.filter(o=>!o.site&&companies().some(c=>c.id===o.company));return panel('Borradores de consola',table(['Pedido','Empresa','Canal','Cliente','Líneas','Acciones'],xs.map(o=>[esc(o.id),esc(cname(o.company)),channelName(o.channel),esc(by(S.customers,o.customer)?.name||'Sin cliente'),o.items.length,btn('Abrir','adminOrder',o.id,'small')]))+info('Los borradores no reservan stock, no fijan precios y no cobran. Un borrador de canal POS no pertenece a una sede.'),btn('+ Nuevo borrador','adminDraft','','primary'))}
 function inventory(){let k=stockScope,b=M.balance(S,k),rs=S.reservations.filter(r=>r.owner===k.owner&&r.loc===k.loc&&r.sku===k.sku),ms=S.moves.filter(m=>m.owner===k.owner&&m.loc===k.loc&&m.sku===k.sku).slice().reverse();return panel('Ámbito de inventario',form(sel('Titular','stockOwner',opts(S.owners),k.owner)+sel('Ubicación','stockLoc',opts(S.locations),k.loc)+sel('SKU','stockSku',vopts(),k.sku))+`<p class="muted">${esc(vname(k.sku))}</p>`)+grid(metric('Físico',fmt(b.physical),'Existencias reales','inventory')+metric('Reservado',fmt(b.reserved),'Reservas activas','orders')+metric('Disponible',fmt(b.available),'Físico menos reservado','catalog'))+panel('Acciones de inventario',`<div class="actions">${btn('Registrar movimiento','movement','','primary')}${btn('Crear reserva manual','reserve')}</div>`+info('Los saldos no se duplican por tienda. Las reservas vinculadas a ventas no se liberan manualmente (protección propuesta).'))+panel('Reservas',table(['Referencia','Cantidad','Origen','Estado','Acción'],rs.map(r=>[esc(r.ref),fmt(r.qty),r.origin==='manual'?'Manual':'Pedido',tag(({active:'Activa',released:'Liberada',consumed:'Consumida'})[r.status],r.status==='active'?'':'neutral'),r.status==='active'&&r.origin==='manual'?btn('Liberar','release',r.id,'small'):'—'])))+panel('Kardex',table(['Fecha','Movimiento','Motivo','Saldo físico'],ms.map(m=>[date(m.date),(m.delta>0?'+':'')+fmt(m.delta),esc(m.reason),fmt(m.physical)])))}
-function flowView(rev){return `<div class="flow">${rev.processes.map((pr,i)=>{let t=by(S.templates,pr.template),v=t.versions.find(v=>v.n===pr.version);return `<div class="process ${pr.enabled?'':'off'}"><div class="eyebrow">${String(i+1).padStart(2,'0')} · v${pr.version}</div><h3>${esc(t.name)}</h3>${tag(pr.enabled?'Proceso activo':'Omitido',pr.enabled?'':'neutral')}${v.steps.map(st=>`<div class="item">${esc(st.name)} ${tag((pr.overrides[st.key]??st.enabled)&&pr.enabled?'Incluido':'Omitido','neutral')}</div>`).join('')}</div>`}).join('')}</div>`}
+ function flowView(rev){return `<div class="flow">${rev.processes.map((pr,i)=>{let t=by(S.templates,pr.template),v=t.versions.find(v=>v.n===pr.version);return `<div class="process ${pr.enabled?'':'off'}"><div class="eyebrow">${String(i+1).padStart(2,'0')} · v${pr.version}</div><h3>${esc(t.name)}</h3>${tag(pr.enabled?'Proceso activo':'Omitido',pr.enabled?'':'neutral')}${stageGroups(v).map((group,index)=>`<div class="item"><strong>${index+1} · ${esc(group.name)}</strong>${group.keys.map((key,j)=>{
+  const step=v.steps.find(s=>s.key===key),active=pr.enabled&&(pr.overrides[key]??step.enabled);
+  return `<div>${group.keys.length>1?esc(stageNumber(index,j,group.keys.length))+' ':''}${tag(active?'Incluida':'Omitida','neutral')}</div>`
+ }).join('')}</div>`).join('')}</div>`}).join('')}</div>`}
  function manufacturing(){
   const p=by(S.products,fabrication.product)||S.products[0];
   const sk=p.variants.some(v=>v.sku===fabrication.sku)?fabrication.sku:null;
@@ -56,7 +59,7 @@ function flowView(rev){return `<div class="flow">${rev.processes.map((pr,i)=>{le
   const b=S.boms.find(b=>b.sku===(sk||p.variants[0]?.sku)),bv=b?.versions.find(v=>String(v.n)===fabrication.bomVersion)||b?.versions.at(-1);
   const t=by(S.templates,fabrication.template)||S.templates[0];
   return warn('Configuración de fabricación · no ejecuta órdenes, no reserva ni consume materiales.')
-   +panel('Biblioteca de procesos',form(sel('Plantilla','template',opts(S.templates),t.id))+`<div class="item"><h3>${esc(t.name)}</h3>${t.versions.map(v=>`<div class="inset item"><b>Versión ${v.n}</b><p>${v.steps.map(s=>esc(s.name)).join(' → ')}</p><small>${v.links.map(l=>l.map(k=>esc(v.steps.find(s=>s.key===k)?.name||k)).join(' → ')).join(' · ')}</small></div>`).join('')||'Sin versiones'}</div>`,btn('+ Plantilla','template.add')+btn('+ Nueva versión visual','template.version',t.id,'primary'))
+   +panel('Biblioteca de procesos',form(sel('Plantilla','template',opts(S.templates),t.id))+`<div class="item"><h3>${esc(t.name)}</h3>${t.versions.map(v=>`<div class="inset item"><b>Versión ${v.n}</b><p>${stageGroups(v).map(group=>esc(group.name)+(group.keys.length>1?' ('+group.keys.length+' variantes)':'')).join(' → ')}</p><small>${v.groups?'Conexiones automáticas':v.links.map(l=>l.map(k=>esc(v.steps.find(s=>s.key===k)?.name||k)).join(' → ')).join(' · ')}</small></div>`).join('')||'Sin versiones'}</div>`,btn('+ Plantilla','template.add')+btn('+ Nueva versión visual','template.version',t.id,'primary'))
    +panel('Ruta de producto',form(sel('Producto','fabProduct',opts(S.products.filter(p=>p.active)),p.id)+sel('Editar ruta para','fabSku',[['','Ruta base'],...p.variants.map(v=>[v.sku,v.sku])],sk||''))+`<div class="item row"><div>${tag(r.record?r.inherited?'Hereda ruta base':'Ruta propia / base':'Sin ruta','neutral')} ${rev?' · versión '+rev.n:''}</div>${r.record?`<label>Historial <select name="routeVersion">${options(r.record.versions.map(v=>[v.n,'v'+v.n]),rev.n)}</select></label>`:''}</div>`+(rev?flowView(rev):empty('Sin ruta','Crea una revisión de ruta.'))+`<div class="actions" style="margin-top:14px">${btn(sk?'Guardar ruta de la variante':'Guardar ruta base','route.edit')}${btn('Editar ruta en canvas','canvas.route','','primary')}</div>`)
    +panel('Receta BOM · '+esc(sk||p.variants[0]?.sku||'Sin SKU'),bv?form(sel('Versión sellada','bomVersion',b.versions.map(v=>[v.n,'v'+v.n]),bv.n)+field('Cantidad a fabricar','bomQty','2','number',true,'min="0.000001" step="any"'))+`<div id="bomResult" style="margin-top:14px">${bomResult(bv,2)}</div>`:empty('Sin receta','Crea una versión sellada de materiales.'),btn('+ Versión BOM','bom.edit','','primary',!p.variants.length))
  }
@@ -232,96 +235,237 @@ function saveDraft(){let items=cart.map(i=>({...i}));if(draftId){let old=by(S.or
   modal('Cambiar perfil de demo','<p class="muted">Selecciona un perfil para completar la cuenta y el espacio. No necesitas contraseña.</p>'+loginContent('all',session),d=>startSession(d.loginUser,d.loginSite),'Ingresar a la demo')
  }
 function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company,ch);modal('Precios · '+esc(cname(company))+' / '+channelName(ch),table(['Monto','Desde','Hasta'],(o?.prices||[]).map(p=>[money(p.amount),date(p.from),date(p.to)]))+`<div class="divider"></div><h3>Registrar una nueva vigencia</h3>${form(field('Precio COP','amount','','number',true,'min="0" step="0.01"')+field('Válido desde (opcional)','from','','datetime-local',false)+field('Válido hasta (opcional)','to','','datetime-local',false))}${warn('El alta conserva el historial. Una vigencia que se solapa con otra bloqueará la cotización.')}`,d=>commit('price.add',{sku,company,channel:ch,...d}),'Registrar precio')}
-// Visual configuration editor. Layout coordinates are presentation-only.
-function visualCanvas(mode,id){
- const isRoute=mode==='route',p=by(S.products,fabrication.product),sk=fabrication.sku||null,t=by(S.templates,id),r=isRoute?M.route(S,p.id,sk):null;
- const old=isRoute?r.record?.versions.at(-1):t.versions.at(-1);
-  let nodes=isRoute?(old?.processes||[]).map(pr=>({...structuredClone(pr),key:pr.template})):structuredClone(old?.steps??[{key:'inicio',name:'Inicio',enabled:true}]);
-  let edges=isRoute?[]:structuredClone(old?.links||[]),selected=nodes[0]?.key||null,connect=null,zoom=1,positions={},serial=0;
- const label=n=>isRoute?by(S.templates,n.template).name:n.name;
- const getV=n=>by(S.templates,n.template).versions.find(v=>v.n===n.version);
- const position=(n,i)=>isRoute?{x:35+i*230,y:95}:positions[n.key]||(positions[n.key]={x:35+(i%4)*220,y:60+Math.floor(i/4)*125});
- const save=()=>{if(isRoute){commit('route.version',{product:p.id,sku:sk,processes:nodes.map(({key,...pr})=>pr)});fabrication.routeVersion=''}else commit('template.version',{id,steps:nodes,links:edges})};
-  modal(isRoute?'Editor visual · '+esc(sk||'Ruta base'):'Nueva versión visual · '+esc(t.name),`<p class="muted">${isRoute?'Ordena procesos, selecciona versiones y ajusta etapas por SKU.':'Agrega etapas y ponles un nombre. Para unir dos etapas, selecciona la de origen y elige una etapa de destino.'} Se guardará una nueva ${isRoute?'revisión':'versión'}; las anteriores no cambian.</p><div class="cv-toolbar"><button type="button" data-cv="add">＋ ${isRoute?'Agregar proceso':'Agregar etapa'}</button>${isRoute?'':'<button type="button" data-cv="connect">↗ Conectar etapas</button>'}<button type="button" data-cv="layout">Organizar</button><div class="cv-zoom"><button type="button" data-cv="minus" aria-label="Alejar">−</button><span id="cvZoom">100%</span><button type="button" data-cv="plus" aria-label="Acercar">＋</button></div></div><div id="cvMessage" class="muted" role="status"></div><div class="cv-workspace"><div class="cv-scroll"><div id="cvSpace"><div id="cvStage"></div></div></div><aside class="cv-inspector" id="cvInspector"></aside></div><p class="muted">${isRoute?'Arrastra un proceso horizontalmente o usa las flechas para cambiar su orden. Las conexiones representan la secuencia.':'Arrastra las etapas para acomodarlas. Las posiciones son temporales; las transiciones y etapas sí se guardan.'} No ejecuta órdenes de taller.</p>`,save,isRoute?'Guardar revisión':'Guardar versión');
- dialog.classList.add('cv-dialog');dialog.addEventListener('close',()=>dialog.classList.remove('cv-dialog'),{once:true});
- const stage=dialog.querySelector('#cvStage'),space=dialog.querySelector('#cvSpace'),inspector=dialog.querySelector('#cvInspector');
- function msg(s){dialog.querySelector('#cvMessage').textContent=s}
- function paint(){
-  const pts=nodes.map(position),w=Math.max(760,...pts.map(p=>p.x+215)),h=Math.max(350,...pts.map(p=>p.y+125));space.style.width=w*zoom+'px';space.style.height=h*zoom+'px';stage.style.cssText=`width:${w}px;height:${h}px;transform:scale(${zoom})`;
-  const links=isRoute?nodes.slice(1).map((n,i)=>[nodes[i].key,n.key]):edges;
-  stage.innerHTML=`<svg class="cv-lines" width="${w}" height="${h}" aria-hidden="true"><defs><marker id="cvArrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#73988a"/></marker></defs>${links.map(([a,b])=>{let i=nodes.findIndex(n=>n.key===a),j=nodes.findIndex(n=>n.key===b);if(i<0||j<0)return '';let x=pts[i],y=pts[j];let d=i===j?`M${x.x+176} ${x.y+20} C${x.x+230} ${x.y-50} ${x.x+230} ${x.y+105} ${x.x+176} ${x.y+58}`:`M${x.x+176} ${x.y+40} C${x.x+205} ${x.y+40} ${y.x-30} ${y.y+40} ${y.x} ${y.y+40}`;return `<path d="${d}" fill="none" stroke="#73988a" stroke-width="2" marker-end="url(#cvArrow)"/>`}).join('')}</svg>`+nodes.map((n,i)=>`<button type="button" class="cv-node ${selected===n.key?'selected':''} ${n.enabled?'':'off'}" data-node="${esc(n.key)}" style="left:${pts[i].x}px;top:${pts[i].y}px"><span class="cv-port in"></span><span class="cv-port out"></span><small>${isRoute?'PROCESO '+(i+1)+' · v'+n.version:'ETAPA '+(i+1)}</small><strong>${esc(label(n))}</strong><span class="cv-state">${n.enabled?'● Activo':'○ Omitido'}${isRoute?' · '+getV(n).steps.length+' etapas':''}</span></button>`).join('');
-  dialog.querySelector('#cvZoom').textContent=Math.round(zoom*100)+'%';
+ function stageGroups(version){
+  return version.groups??version.steps.map(step=>({name:step.name,keys:[step.key]}))
  }
-  function inspect(){
-   const node=nodes.find(n=>n.key===selected);
-   if(!node){
-    inspector.innerHTML=`<h3>${isRoute?'Procesos':'Etapas'}</h3><p class="muted">${isRoute?'Selecciona o agrega un proceso.':'Agrega una etapa para empezar.'}</p>`;
-    return
-   }
-   const kind=isRoute?'proceso':'etapa';
-   const active=`<label class="checkline"><input type="checkbox" data-cv-field="enabled" ${node.enabled?'checked':''}> ${isRoute?'Proceso activo':'Activa por defecto'}</label>`;
-   let details;
-   if(isRoute){
-    const index=nodes.indexOf(node);
-    details=`<label class="field"><span>Versión fijada</span><select data-cv-field="version">${options(by(S.templates,node.template).versions.map(v=>[v.n,'v'+v.n]),node.version)}</select></label><div class="actions"><button type="button" data-cv="left" ${index===0?'disabled':''}>← Antes</button><button type="button" data-cv="right" ${index===nodes.length-1?'disabled':''}>Después →</button></div>${active}<h3>Etapas de la versión</h3>${getV(node).steps.map(st=>`<label class="checkline"><input type="checkbox" data-override="${esc(st.key)}" ${(node.overrides[st.key]??st.enabled)?'checked':''}>${esc(st.name)}</label>`).join('')}`
-   }else{
-    const destinations=nodes.filter(candidate=>!edges.some(([from,to])=>from===node.key&&to===candidate.key));
-    const outgoing=edges.map(([from,to],index)=>{
-     if(from!==node.key)return '';
-     const name=label(nodes.find(candidate=>candidate.key===to));
-     return `<div class="row"><span>${esc(name)}</span><button type="button" data-cv="edge:${index}" aria-label="Quitar transición a ${esc(name)}">×</button></div>`
-    }).join('');
-    details=`<label class="field"><span>Nombre de la etapa</span><input data-cv-field="name" value="${esc(node.name)}" required></label>${active}<h3>Transiciones salientes</h3><div class="cv-edge-list">${outgoing||'<small>Sin transiciones.</small>'}</div><label class="field"><span>Etapa de destino</span><select id="cvTarget" ${destinations.length?'':'disabled'}>${options([['',destinations.length?'Seleccionar destino':'No quedan destinos'],...destinations.map(candidate=>[candidate.key,label(candidate)+(candidate===node?' (misma etapa)':'')])],'')}</select></label><button type="button" data-cv="link" disabled>Agregar transición</button>`
-   }
-   inspector.innerHTML=`<div class="eyebrow">${isRoute?'Proceso seleccionado':'Etapa seleccionada'}</div><h3 data-cv-selection>${esc(label(node))}</h3>${details}<hr><button type="button" class="danger" data-cv="remove">Quitar ${kind}</button>`;
+ function stageNumber(group,index,count){
+  return count===1?String(group+1):`${group+1}.${String(index+1).padStart(2,'0')}`
+ }
+ function stageGraph(version,{overrides={},enabled=true,editable=false}={}){
+  const groups=stageGroups(version),byKey=new Map(version.steps.map(step=>[step.key,step]));
+  const points=new Map(),column=220,cardWidth=164,row=58;
+  const width=Math.max(1,groups.length)*column;
+  const height=64+Math.max(1,...groups.map(group=>group.keys.length))*row;
+  const markup=groups.map((group,index)=>`<section class="stage-column">
+   <h4>Etapa ${index+1} · ${esc(group.name)}</h4>
+   ${group.keys.map((key,i)=>{
+    const step=byKey.get(key),active=enabled&&(overrides[key]??step.enabled);
+    const number=stageNumber(index,i,group.keys.length),caption=`${number} · ${step.name}`;
+    points.set(key,{x:index*column+10,y:70+i*row});
+    return `<div class="stage-branch ${active?'':'stage-off'}"><span title="${esc(caption)}"><b>${esc(number)}</b> · ${esc(step.name)}</span>${editable?`<label class="stage-switch"><input type="checkbox" role="switch" data-override="${esc(key)}" aria-label="${esc(caption)}" ${(overrides[key]??step.enabled)?'checked':''} ${enabled?'':'disabled'}><span></span></label>`:''}</div>`
+   }).join('')}</section>`).join('');
+  const links=M.stageLinks(version,overrides,enabled).map(([from,to])=>{
+   const a=points.get(from),b=points.get(to),x=a.x+cardWidth,y=a.y;
+   const d=from===to?`M${x} ${y-8} C${x+35} ${y-35} ${x+35} ${y+35} ${x} ${y+8}`:`M${x} ${y} C${x+28} ${y}, ${b.x-28} ${b.y}, ${b.x} ${b.y}`;
+   return `<path data-stage-link d="${d}" marker-end="url(#stageArrow)"/>`
+  }).join('');
+  return `<div class="stage-graph" style="width:${width}px;min-height:${height}px">
+   <svg width="${width}" height="${height}" aria-hidden="true"><defs><marker id="stageArrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z"/></marker></defs>${links}</svg>${markup}</div>`
+ }
+ function stageTemplateEditor(id){
+  const template=by(S.templates,id),old=template.versions.at(-1);
+  const byKey=new Map(old?.steps.map(step=>[step.key,step]));
+  const used=new Set(template.versions.flatMap(version=>version.steps.map(step=>step.key)));
+  let sequence=0;
+  const newStep=()=>{
+   let key;
+   do{key=`etapa_${++sequence}`}while(used.has(key));
+   used.add(key);
+   return {key,enabled:true,customName:''}
+  };
+  const groups=old?stageGroups(old).map(group=>({
+   name:group.name,count:group.keys.length,steps:group.keys.map(key=>{
+    const step=byKey.get(key);
+    return {...step,customName:step.name===group.name?'':step.name}
+   })
+  })):[{name:'Inicio',count:1,steps:[newStep()]}];
+  function draftVersion(){
+   const steps=groups.flatMap(group=>group.steps.slice(0,group.count).map(step=>({
+    key:step.key,name:(group.count>1?step.customName.trim():'')||group.name.trim(),enabled:step.enabled
+   })));
+   return {id,steps,groups:groups.map(group=>({name:group.name,keys:group.steps.slice(0,group.count).map(step=>step.key)}))}
   }
- function redraw(){paint();inspect()}
- function linkTo(a,b){if(!a||!b||edges.some(e=>e[0]===a&&e[1]===b)){msg('La transición ya existe o no es válida.');return}edges.push([a,b]);msg('Transición agregada.');redraw()}
- function add(){if(isRoute){let avail=S.templates.filter(t=>t.versions.length&&!nodes.some(n=>n.template===t.id));if(!avail.length){msg('Todas las plantillas disponibles están en la ruta.');return}inspector.innerHTML=`<h3>Agregar proceso</h3><label class="field"><span>Plantilla</span><select id="cvTemplate">${options(opts(avail),avail[0].id)}</select></label><button type="button" class="primary" data-cv="addProcess">Incluir proceso</button>`;return}let key;do{key='etapa_'+(++serial)}while(nodes.some(n=>n.key===key));nodes.push({key,name:'Nueva etapa',enabled:true});selected=key;redraw();inspector.querySelector('[data-cv-field=name]').focus()}
- const workspace=dialog.querySelector('.cv-workspace');
- const controller=new AbortController(),signal=controller.signal;dialog.addEventListener('close',()=>controller.abort(),{once:true});
- dialog.addEventListener('click',e=>{let b=e.target.closest('[data-cv]');if(!b)return;let a=b.dataset.cv,n=nodes.find(n=>n.key===selected);if(a==='add')add();else if(a==='addProcess'){let t=by(S.templates,dialog.querySelector('#cvTemplate').value);nodes.push({key:t.id,template:t.id,version:t.versions.at(-1).n,enabled:true,overrides:{}});selected=t.id;redraw()}else if(a==='connect'){connect=selected;msg(connect?'Selecciona el nodo de destino.':'Selecciona primero una etapa de origen.')}else if(a==='link'){linkTo(selected,dialog.querySelector('#cvTarget').value)}else if(a.startsWith('edge:')){edges.splice(+a.split(':')[1],1);redraw()}else if(a==='remove'&&n){nodes=nodes.filter(x=>x!==n);edges=edges.filter(e=>!e.includes(n.key));selected=nodes[0]?.key||null;connect=null;redraw()}else if(a==='layout'){positions={};paint()}else if(a==='plus'||a==='minus'){zoom=Math.max(.5,Math.min(1.5,zoom+(a==='plus'?.1:-.1)));paint()}else if(n&&(a==='left'||a==='right')){let i=nodes.indexOf(n),j=i+(a==='left'?-1:1);if(j>=0&&j<nodes.length){[nodes[i],nodes[j]]=[nodes[j],nodes[i]];redraw()}}},{signal});
-  inspector.addEventListener('input',e=>{
-   if(e.target.dataset.cvField!=='name')return;
-   const node=nodes.find(n=>n.key===selected);
-   node.name=e.target.value.trim();
-   inspector.querySelector('[data-cv-selection]').textContent=node.name||'Etapa sin nombre';
-   const ownOption=[...inspector.querySelector('#cvTarget').options].find(option=>option.value===node.key);
-   if(ownOption)ownOption.textContent=(node.name||'Etapa sin nombre')+' (misma etapa)';
+  modal('Nueva versión visual · '+esc(template.name),`
+   <p>Escribe el nombre y elige cuántas variantes tendrá cada etapa. Las variantes se numeran solas y se conectan con la etapa siguiente.</p>
+   ${old&&!old.groups?info('Esta nueva versión usará conexiones automáticas según el orden mostrado. La versión anterior y sus conexiones se conservan.') : ''}
+   <div id="stageGroupRows" class="stack"></div>
+   <button type="button" data-stage-add>＋ Agregar etapa</button>
+   <h3>Vista previa de las conexiones</h3>
+   <div id="stageTemplateGraph" class="stage-scroll" tabindex="0" aria-label="Vista previa de las etapas"></div>
+   <p class="muted">En la ruta de cada SKU puedes activar solo las variantes que necesita.</p>`,()=>commit('template.version',draftVersion()),'Guardar versión');
+  dialog.classList.add('cv-dialog');
+  const controller=new AbortController(),signal=controller.signal;
+  dialog.addEventListener('close',()=>{controller.abort();dialog.classList.remove('cv-dialog')},{once:true});
+  const rows=dialog.querySelector('#stageGroupRows'),preview=dialog.querySelector('#stageTemplateGraph');
+  function paint(){
+   const draft=draftVersion();
+   for(const step of draft.steps)if(!step.name)step.name='Sin nombre';
+   preview.innerHTML=groups.length?stageGraph(draft):'<p class="muted">Agrega una etapa para ver la ruta.</p>';
+   dialog.querySelector('[type=submit]').disabled=!groups.length
+  }
+  function optionalNames(group,index){
+   if(group.count===1)return '';
+   return group.steps.slice(0,group.count).map((step,i)=>field(
+    `Nombre de ${stageNumber(index,i,group.count)}`,'branchName',step.customName,'text',false,`data-branch-index="${i}" placeholder="Usar nombre de la etapa"`
+   )).join('')
+  }
+  function renderRows(){
+   rows.innerHTML=groups.map((group,index)=>`<section class="stage-group-row inset" data-stage-group="${index}">
+    <h3>Etapa ${index+1}</h3>
+    ${form(field('Nombre de la etapa','stageName',group.name)+field('Cantidad de variantes','stageCount',group.count,'number',true,'min="1" max="100" step="1"'))}
+    <details ${group.count===1?'hidden':''}><summary>Nombres de variantes (opcional)</summary><div class="form" data-branch-names>${optionalNames(group,index)}</div></details>
+    <div class="actions"><button type="button" data-stage-edit="up" ${index===0?'disabled':''}>Subir</button><button type="button" data-stage-edit="down" ${index===groups.length-1?'disabled':''}>Bajar</button><button type="button" data-stage-edit="remove" class="danger">Quitar etapa</button></div>
+   </section>`).join('');
+   paint()
+  }
+  rows.addEventListener('input',event=>{
+   const input=event.target,row=input.closest('[data-stage-group]'),index=Number(row.dataset.stageGroup),group=groups[index];
+   if(input.name==='stageName')group.name=input.value;
+   else if(input.name==='branchName')group.steps[Number(input.dataset.branchIndex)].customName=input.value;
+   else if(input.name==='stageCount'&&input.validity.valid){
+    group.count=input.valueAsNumber;
+    while(group.steps.length<group.count)group.steps.push(newStep());
+    row.querySelector('details').hidden=group.count===1;
+    row.querySelector('[data-branch-names]').innerHTML=optionalNames(group,index)
+   }
    paint()
   },{signal});
-  inspector.addEventListener('change',e=>{
-   const target=e.target;
-   if(target.id==='cvTarget'){
-    inspector.querySelector('[data-cv=link]').disabled=!target.value;
+  rows.addEventListener('click',event=>{
+   const action=event.target.closest('[data-stage-edit]');
+   if(!action||action.disabled)return;
+   const index=Number(action.closest('[data-stage-group]').dataset.stageGroup);
+   const [group]=groups.splice(index,1);
+   if(action.dataset.stageEdit!=='remove')groups.splice(index+(action.dataset.stageEdit==='up'?-1:1),0,group);
+   renderRows();
+   const focusIndex=groups.indexOf(group);
+   (rows.children[focusIndex<0?Math.min(index,groups.length-1):focusIndex]?.querySelector('[name=stageName]')||dialog.querySelector('[data-stage-add]')).focus()
+  },{signal});
+  dialog.querySelector('[data-stage-add]').addEventListener('click',()=>{
+   groups.push({name:'',count:1,steps:[newStep()]});
+   renderRows();
+   rows.lastElementChild.querySelector('[name=stageName]').focus()
+  },{signal});
+  renderRows()
+ }
+ // Visual configuration editor for product routes. Layout coordinates are presentation-only.
+ function visualRouteEditor(){
+  const p=by(S.products,fabrication.product),sk=fabrication.sku||null;
+  const old=M.route(S,p.id,sk).record?.versions.at(-1);
+  let nodes=structuredClone(old?.processes||[]),selected=nodes[0]?.template,zoom=1,drag=null;
+  const label=n=>by(S.templates,n.template).name;
+  const getV=n=>by(S.templates,n.template).versions.find(v=>v.n===n.version);
+  modal('Editor visual · '+esc(sk||'Ruta base'),`<p>Selecciona un proceso. En <strong>Etapas de este proceso</strong>, activa solo las variantes que usará esta ruta. Las flechas se actualizan al instante.</p>
+   <div class="cv-toolbar"><button type="button" data-cv="add">＋ Agregar proceso</button><div class="cv-zoom"><button type="button" data-cv="minus" aria-label="Alejar">−</button><span id="cvZoom">100%</span><button type="button" data-cv="plus" aria-label="Acercar">＋</button></div></div>
+   <div id="cvMessage" class="muted" role="status"></div>
+   <div class="cv-workspace cv-route"><div class="cv-scroll"><div id="cvSpace"><div id="cvStage"></div></div></div><aside class="cv-inspector" id="cvInspector"></aside></div>
+   <div id="cvProcessStages"></div>
+   <p class="muted">Al guardar se crea una revisión de ${sk?'este SKU':'la ruta base'}. No modifica las versiones de la plantilla.</p>`,()=>{
+    commit('route.version',{product:p.id,sku:sk,processes:nodes});
+    fabrication.routeVersion=''
+  },'Guardar revisión');
+  dialog.classList.add('cv-dialog');
+  const controller=new AbortController(),signal=controller.signal;
+  dialog.addEventListener('close',()=>{controller.abort();dialog.classList.remove('cv-dialog')},{once:true});
+  const stage=dialog.querySelector('#cvStage'),space=dialog.querySelector('#cvSpace'),inspector=dialog.querySelector('#cvInspector');
+  const stages=dialog.querySelector('#cvProcessStages');
+  const process=()=>nodes.find(node=>node.template===selected);
+  const left=index=>35+index*230;
+  function msg(s){dialog.querySelector('#cvMessage').textContent=s}
+  function paint(){
+   const w=Math.max(240,left(nodes.length-1)+215),h=132;
+   space.style.width=w*zoom+'px';space.style.height=h*zoom+'px';stage.style.cssText=`width:${w}px;height:${h}px;transform:scale(${zoom})`;
+   stage.innerHTML=`<svg class="cv-lines" width="${w}" height="${h}" aria-hidden="true"><defs><marker id="cvArrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#73988a"/></marker></defs>${nodes.slice(1).map((_,i)=>`<path d="M${left(i)+176} 64 H${left(i+1)}" fill="none" stroke="#73988a" stroke-width="2" marker-end="url(#cvArrow)"/>`).join('')}</svg>`
+    +nodes.map((n,i)=>`<button type="button" class="cv-node ${selected===n.template?'selected':''} ${n.enabled?'':'off'}" data-node="${esc(n.template)}" aria-pressed="${selected===n.template}" style="left:${left(i)}px;top:24px"><small>PROCESO ${i+1} · v${n.version}</small><strong>${esc(label(n))}</strong><span class="cv-state">${n.enabled?'Activo':'Omitido'}</span></button>`).join('');
+   dialog.querySelector('#cvZoom').textContent=Math.round(zoom*100)+'%';
+  }
+  function paintStages(){
+   const node=process();
+   if(!node){stages.innerHTML='';return}
+   const scroll=stages.querySelector('.stage-scroll'),x=scroll?.scrollLeft??0,y=scroll?.scrollTop??0;
+   stages.innerHTML=`<h3>Etapas de este proceso · ${esc(label(node))}</h3><div class="stage-scroll" tabindex="0" aria-label="Variantes y conexiones del proceso">${stageGraph(getV(node),{overrides:node.overrides,enabled:node.enabled,editable:true})}</div>`;
+   stages.querySelector('.stage-scroll').scrollTo(x,y)
+  }
+  function redraw(){
+   paint();
+   const node=process(),i=nodes.indexOf(node);
+   inspector.innerHTML=node?`<h3>${esc(label(node))}</h3><label class="field"><span>Versión fijada</span><select data-cv-field="version">${options(by(S.templates,node.template).versions.map(v=>[v.n,'v'+v.n]),node.version)}</select></label>
+    <label class="checkline"><input type="checkbox" data-cv-field="enabled" ${node.enabled?'checked':''}> Proceso activo</label>
+    <div class="actions"><button type="button" data-cv="left" ${i===0?'disabled':''}>← Antes</button><button type="button" data-cv="right" ${i===nodes.length-1?'disabled':''}>Después →</button></div>
+    <button type="button" class="danger" data-cv="remove">Quitar proceso</button>`:'<h3>Procesos</h3><p>Agrega un proceso para configurar sus variantes.</p>';
+   paintStages()
+  }
+  function move(from,to){
+   const [node]=nodes.splice(from,1);
+   nodes.splice(Math.max(0,Math.min(nodes.length,to)),0,node)
+  }
+  dialog.addEventListener('click',event=>{
+   const button=event.target.closest('[data-cv]');
+   if(!button)return;
+   const action=button.dataset.cv,node=process();
+   msg('');
+   if(action==='add'){
+    const available=S.templates.filter(t=>t.versions.length&&!nodes.some(n=>n.template===t.id));
+    if(!available.length){msg('No quedan plantillas con versiones para agregar.');return}
+    inspector.innerHTML=`<h3>Agregar proceso</h3><label class="field"><span>Plantilla</span><select id="cvTemplate">${options(opts(available),available[0].id)}</select></label><button type="button" class="primary" data-cv="addProcess">Incluir proceso</button>`;
+    inspector.querySelector('select').focus();
     return
    }
-   const node=nodes.find(n=>n.key===selected),field=target.dataset.cvField;
-   if(!node)return;
-   if(field==='enabled'){node.enabled=target.checked;paint()}
-   else if(field==='version'){node.version=+target.value;node.overrides={};redraw()}
-   else if(target.dataset.override)node.overrides[target.dataset.override]=target.checked
-  },{signal});
- let drag=null;
- stage.addEventListener('pointerdown',e=>{let el=e.target.closest('[data-node]');if(!el||e.button!==0)return;e.preventDefault();let key=el.dataset.node;if(connect){let from=connect;connect=null;linkTo(from,key);return}selected=key;let i=nodes.findIndex(n=>n.key===key),pos=position(nodes[i],i);drag={key,i,x:e.clientX,y:e.clientY,px:pos.x,py:pos.y,moved:false};stage.setPointerCapture(e.pointerId);redraw()},{signal});
- stage.addEventListener('pointermove',e=>{if(!drag)return;let dx=(e.clientX-drag.x)/zoom,dy=(e.clientY-drag.y)/zoom;if(Math.abs(dx)+Math.abs(dy)>5)drag.moved=true;if(!drag.moved)return;if(isRoute){let el=[...stage.querySelectorAll('[data-node]')].find(n=>n.dataset.node===drag.key);if(el)el.style.transform=`translateX(${dx}px)`}else{positions[drag.key]={x:Math.max(8,drag.px+dx),y:Math.max(8,drag.py+dy)};paint()}},{signal});
- stage.addEventListener('pointerup',e=>{if(!drag)return;if(isRoute&&drag.moved){let j=Math.max(0,Math.min(nodes.length-1,drag.i+Math.round((e.clientX-drag.x)/zoom/230)));let [n]=nodes.splice(drag.i,1);nodes.splice(j,0,n)}drag=null;redraw()},{signal});stage.addEventListener('pointercancel',()=>{drag=null;redraw()},{signal});
-  stage.addEventListener('click',e=>{
-   const button=e.target.closest('[data-node]');
-   if(e.detail!==0||!button)return;
-   const key=button.dataset.node;
-   if(connect){
-    const from=connect;
-    connect=null;
-    linkTo(from,key)
+   if(action==='addProcess'){
+    const template=by(S.templates,dialog.querySelector('#cvTemplate').value);
+    nodes.push({template:template.id,version:template.versions.at(-1).n,enabled:true,overrides:{}});
+    selected=template.id
+   }else if(action==='remove'){
+    nodes=nodes.filter(n=>n!==node);
+    selected=nodes[0]?.template
+   }else if(action==='plus'||action==='minus'){
+    zoom=Math.max(.5,Math.min(1.5,zoom+(action==='plus'?.1:-.1)));
+    paint();
+    return
    }else{
-    selected=key;
-    redraw()
+    const i=nodes.indexOf(node);
+    move(i,i+(action==='left'?-1:1))
    }
-   stage.querySelector(`[data-node="${CSS.escape(key)}"]`)?.focus()
+   redraw()
   },{signal});
- redraw();
-}
+  inspector.addEventListener('change',event=>{
+   const node=process(),target=event.target;
+   if(target.dataset.cvField==='enabled'){node.enabled=target.checked;paint();paintStages();return}
+   if(target.dataset.cvField==='version'){node.version=Number(target.value);node.overrides={};paintStages();paint()}
+  },{signal});
+  stages.addEventListener('change',event=>{
+   const key=event.target.dataset.override;
+   if(!key)return;
+   process().overrides[key]=event.target.checked;
+   paintStages();
+   stages.querySelector(`[data-override="${CSS.escape(key)}"]`)?.focus({preventScroll:true})
+  },{signal});
+  const nodeButton=key=>stage.querySelector(`[data-node="${CSS.escape(key)}"]`);
+  stage.addEventListener('pointerdown',event=>{
+   const button=event.target.closest('[data-node]');
+   if(!button||event.button!==0)return;
+   event.preventDefault();
+   selected=button.dataset.node;
+   drag={x:event.clientX,index:nodes.indexOf(process())};
+   stage.setPointerCapture(event.pointerId);
+   redraw()
+  },{signal});
+  stage.addEventListener('pointermove',event=>{
+   if(drag)nodeButton(selected).style.transform=`translateX(${(event.clientX-drag.x)/zoom}px)`
+  },{signal});
+  stage.addEventListener('pointerup',event=>{
+   if(!drag)return;
+   move(drag.index,drag.index+Math.round((event.clientX-drag.x)/zoom/230));
+   drag=null;
+   redraw()
+  },{signal});
+  stage.addEventListener('pointercancel',()=>{drag=null;redraw()},{signal});
+  stage.addEventListener('click',event=>{
+   const button=event.target.closest('[data-node]');
+   if(event.detail!==0||!button)return;
+   selected=button.dataset.node;redraw();nodeButton(selected).focus()
+  },{signal});
+  redraw();
+ }
 
 function routeEditor(){let p=by(S.products,fabrication.product),sk=fabrication.sku||null,r=M.route(S,p.id,sk),old=r.record?.versions.at(-1)?.processes||[];let available=S.templates.filter(t=>t.versions.length);modal('Nueva revisión · '+(sk?esc(sk):'Ruta base'),`<p>Ordena procesos por posición. Selecciona una versión concreta; puedes omitir procesos y pasos. Se guarda una revisión nueva.</p><div id="routeRows" class="stack">${available.map((t,i)=>{let pr=old.find(x=>x.template===t.id),v=t.versions.find(v=>v.n===pr?.version)||t.versions.at(-1);return `<div class="inset routeEdit" data-template="${esc(t.id)}"><div class="row"><b>${esc(t.name)}</b>${check('Incluir en ruta','include',!!pr)}</div>${form(field('Posición','position',pr?old.indexOf(pr)+1:i+old.length+1,'number',true,'min="1" step="1"')+sel('Versión','processVersion',t.versions.map(v=>[v.n,'v'+v.n]),v.n))}${check('Proceso activo','enabled',pr?pr.enabled:true)}<div class="stepOverrides">${v.steps.map(st=>`<label class="checkline"><input type="checkbox" data-step="${esc(st.key)}" ${((pr?.overrides||{})[st.key]??st.enabled)?'checked':''}>${esc(st.name)}</label>`).join('')}</div></div>`}).join('')}</div>`,()=>{let processes=[...dialog.querySelectorAll('.routeEdit')].filter(e=>e.querySelector('[name=include]').checked).sort((a,b)=>+a.querySelector('[name=position]').value-+b.querySelector('[name=position]').value).map(e=>({template:e.dataset.template,version:+e.querySelector('[name=processVersion]').value,enabled:e.querySelector('[name=enabled]').checked,overrides:Object.fromEntries([...e.querySelectorAll('[data-step]')].map(x=>[x.dataset.step,x.checked]))}));commit('route.version',{product:p.id,sku:sk,processes});fabrication.routeVersion=''},'Guardar revisión')}
 function bomEditor(){let p=by(S.products,fabrication.product),sk=fabrication.sku||p.variants[0].sku,b=S.boms.find(x=>x.sku===sk);function row(c={sku:M.variants(S).find(v=>v.sku!==sk).sku,qty:1,unit:'m'}){return `<div class="inset bomEdit">${form(sel('Insumo','componentSku',vopts().filter(v=>v[0]!==sk),c.sku)+field('Cantidad por unidad','componentQty',c.qty,'number',true,'min="0.000001" step="any"')+field('Unidad','componentUnit',c.unit))}${btn('Quitar','modal.remove','','small danger')}</div>`}modal('Nueva versión BOM · '+esc(sk),`<p>El cálculo es teórico. No consulta ni afecta stock.</p><div id="bomRows" class="stack">${(b?.versions.at(-1).components||[undefined]).map(c=>row(c)).join('')}</div>${btn('+ Componente','modal.bom',sk)}`,()=>{let components=[...dialog.querySelectorAll('.bomEdit')].map(e=>({sku:e.querySelector('[name=componentSku]').value,qty:e.querySelector('[name=componentQty]').value,unit:e.querySelector('[name=componentUnit]').value}));commit('bom.version',{sku:sk,components});fabrication.bomVersion=''},'Sellar versión')}
@@ -359,7 +503,7 @@ case 'movement':edit('Registrar movimiento',sel('Tipo','kind',[['receipt','Recep
 case 'reserve':edit('Crear reserva manual',field('Cantidad','qty','1','number',true,'min="0.000001" step="any"')+field('Referencia única','ref'),'stock.reserve',d=>({...scopeKeys(),...d}),'Reserva activa. Disponible actualizado.');return;
 case 'release':confirm('Liberar reserva','Se restituye la cantidad completa al disponible. No se modifica el físico.','stock.release',{id});return;
 case 'template.add':modal('Nueva plantilla',form(field('Nombre','name')),d=>{fabrication.template=commit('template.add',d)},'Crear plantilla');return;
- case 'template.version':visualCanvas('template',id);return;case 'canvas.route':visualCanvas('route');return;case 'route.edit':routeEditor();return;case 'bom.edit':bomEditor();return;
+  case 'template.version':stageTemplateEditor(id);return;case 'canvas.route':visualRouteEditor();return;case 'route.edit':routeEditor();return;case 'bom.edit':bomEditor();return;
 case 'adminCash.open':case 'adminCash.close':edit(a.endsWith('open')?'Declarar apertura · '+esc(cname(id)):'Declarar cierre · '+esc(cname(id)),field('Importe declarado COP','amount','50000','number',true,'step="0.01"'),a,d=>({...d,company:id}));return;
 case 'company.add':edit('Nueva empresa',field('Nombre','name')+field('Modelo comercial','kind'),a);return;
 case 'owner.add':edit('Nuevo titular persona natural',field('Nombre de referencia','name'),a);return;case 'location.add':edit('Nueva ubicación',field('Nombre','name'),a);return;

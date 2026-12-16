@@ -41,7 +41,24 @@ run('Cliente inactivo no puede usarse en borrador nuevo',()=>{doIt(O,'customer.d
 run('Herencia de ruta base y personalización independiente',()=>{let base=M.route(S,'p2','DEMO-PEN-001');assert(base.inherited);let pr=M.clone(base.record.versions.at(-1).processes);pr[0].enabled=false;doIt(O,'route.version',{product:'p2',sku:'DEMO-PEN-001',processes:pr});assert(!M.route(S,'p2','DEMO-PEN-001').inherited);assert(M.route(S,'p2',null).record.versions[0].processes[0].enabled)});
 run('Versiones de plantilla no cambian ruta fijada',()=>{doIt(O,'template.version',{id:'w1',steps:[{key:'x',name:'Nueva',enabled:true}],links:[]});assert.equal(S.templates[0].versions.length,2);assert.equal(M.route(S,'p2',null).record.versions[0].processes[0].version,1)});
 run('BOM versionada no toca stock',()=>{let before=M.balance(S,K);doIt(O,'bom.version',{sku:'DEMO-PEN-001',components:[{sku:'DEMO-LONA-MP',qty:1.4,unit:'m'}]});assert.equal(S.boms[0].versions.length,2);assert.deepEqual(M.balance(S,K),before)});
-run('Transición a etapa inexistente bloqueada',()=>deny(O,'template.version',{id:'w1',steps:[{key:'a',name:'A'}],links:[['a','b']]},/Transición/));
+ run('Transición a etapa inexistente bloqueada',()=>deny(O,'template.version',{id:'w1',steps:[{key:'a',name:'A'}],links:[['a','b']]},/Transición/));
+ run('Las etapas agrupadas abren y reúnen ramas sin editar flechas',()=>{
+  const steps=['a','b1','b2','b3','c'].map(key=>({key,name:key,enabled:true}));
+  const groups=[{name:'Inicio',keys:['a']},{name:'Impresión',keys:['b1','b2','b3']},{name:'Empaque',keys:['c']}];
+  doIt(O,'template.version',{id:'w1',steps,groups});
+  const version=S.templates[0].versions.at(-1);
+  assert.deepEqual(version.groups,groups);
+  assert.deepEqual(version.links,[['a','b1'],['a','b2'],['a','b3'],['b1','c'],['b2','c'],['b3','c']]);
+  assert.deepEqual(M.stageLinks(version,{b1:false,b3:false}),[['a','b2'],['b2','c']]);
+  assert.deepEqual(M.stageLinks(version,{b1:false,b2:false,b3:false}),[['a','c']]);
+  assert.deepEqual(M.stageLinks(version,{},false),[]);
+  assert.deepEqual(M.stageLinks(S.templates[0].versions[0]),[['arte','archivo']])
+ });
+ run('Una alternativa debe pertenecer exactamente a una etapa agrupada',()=>{
+  const steps=[{key:'a',name:'A',enabled:true},{key:'b',name:'B',enabled:true}];
+  deny(O,'template.version',{id:'w1',steps,groups:[{name:'Etapa',keys:['a','a']}]},/una sola etapa/);
+  deny(O,'template.version',{id:'w1',steps,groups:[{name:'Etapa',keys:['a']}]},/todas las alternativas/)
+ });
 run('Revocación de asignación invalida sesión',()=>{doIt(O,'assignment.revoke',{user:'u1',site:'s1'});assert.throws(()=>M.actor(S,P),/asignación/)});
 run('Auditoría local registra actor y acción',()=>assert(S.audit.some(e=>e.action==='pos.deliver'&&e.actor==='u1'&&e.site==='s1')));
 run('Concesión de identidad por empresa no concede listado global',()=>{let id=doIt(O,'role.add',{name:'Identidad por empresa',grants:[{perm:'users:read',company:'pw'}]});let r=S.roles.at(-1);doIt(O,'user.add',{name:'Scoped',email:'scoped@demo.local',role:r.id});assert.deepEqual(M.visible(S,{user:S.users.at(-1).id}),['home'])});
