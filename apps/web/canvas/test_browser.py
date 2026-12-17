@@ -1,8 +1,8 @@
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 import sys
-HTML=Path(__file__).with_name('NEXUS_Demo.html')
-if not HTML.exists(): HTML=Path(__file__).parent.parent/'NEXUS_Demo.html'
+HTML=Path(__file__).with_name('PerfectWork_Demo.html')
+if not HTML.exists(): HTML=Path(__file__).parent.parent/'PerfectWork_Demo.html'
 html=HTML.read_text(); results=[]; errors=[]
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox']); page=b.new_page(viewport={'width':1440,'height':950}); page.set_default_timeout(4000);page.on('pageerror',lambda e:errors.append(str(e)))
@@ -18,7 +18,7 @@ with sync_playwright() as p:
  def submit():page.locator('dialog [type=submit]').click();expect(page.locator('dialog')).not_to_be_visible()
  def login(u,site=''):
    click('login',where=page.locator('.top'));choose('loginUser',u);choose('loginSite',site);submit()
- def state():return page.evaluate("JSON.parse(localStorage.getItem('nexus-demo-v2'))")
+ def state():return page.evaluate("JSON.parse(localStorage.getItem('perfectwork-demo-v2'))")
  def test(n,fn):
   try:fn();results.append(('PASS',n));print('PASS',n,flush=True)
   except Exception as e:results.append(('FAIL',n));print('FAIL',n,str(e)[:900],flush=True);page.screenshot(path=str(HTML.parent/'browser-failure.png'));raise
@@ -31,13 +31,23 @@ with sync_playwright() as p:
   page.locator('#context').select_option('sc');expect(page.locator('.eyebrow').first).to_have_text('Supercupos');nav('orders');expect(page.locator('main table')).to_contain_text('Supercupos');expect(page.locator('main table')).not_to_contain_text('PerfectWork');page.locator('#context').select_option('*')
  test('Consola y cambio de empresa filtran pedidos',t1)
  def t2():
-  nav('catalog');page.locator('#filter').fill('tarjetas');expect(page.locator('main table tbody tr')).to_have_count(1);click('product','p1');expect(page.locator('main table')).to_contain_text('PerfectWork');expect(page.locator('main table')).to_contain_text('Supercupos');click('tab','Existencias');expect(page.locator('main table')).to_contain_text('Almacén central');expect(page.locator('main table')).to_contain_text('Almacén auxiliar');click('tab','Oferta comercial');page.screenshot(path=str(HTML.parent/'nexus-catalog.png'),full_page=True)
+  nav('catalog');page.locator('#filter').fill('tarjetas');expect(page.locator('main table tbody tr')).to_have_count(1);click('product','p1');expect(page.locator('main table:visible')).to_contain_text('PerfectWork');expect(page.locator('main table:visible')).to_contain_text('Supercupos');click('tab','Existencias');expect(page.locator('main table:visible')).to_contain_text('Almacén central');expect(page.locator('main table:visible')).to_contain_text('Almacén auxiliar');click('tab','Oferta comercial');page.screenshot(path=str(HTML.parent/'perfectwork-catalog.png'),full_page=True)
  test('Catálogo, búsqueda, SKU y oferta multicanal',t2)
  def t3():
-  nav('catalog');click('product.add');fill('name','Producto prueba');fill('desc','Descripción demo');submit();click('variant.add');fill('sku','QA-001');fill('name','Variante QA');submit();expect(page.locator('main table')).to_contain_text('QA-001');click('tab','Oferta comercial');click('publication','pw|pos');expect(page.locator('main table')).to_contain_text('Sin precio');click('price.history','pw|pos');fill('amount','1500');submit();expect(page.locator('main table')).to_contain_text('Precio válido')
+  nav('catalog');click('product.add');fill('name','Producto prueba');fill('desc','Descripción demo');submit();click('variant.add');fill('sku','QA-001');fill('name','Variante QA');submit();expect(page.locator('main table:visible')).to_contain_text('QA-001');click('tab','Oferta comercial');click('publication','pw|pos');expect(page.locator('main table:visible')).to_contain_text('Sin precio');click('price.history','pw|pos');fill('amount','1500');submit();expect(page.locator('main table:visible')).to_contain_text('Precio válido')
  test('Alta producto, variante, publicación y vigencia',t3)
  def t4():
-  nav('customers');click('customer.add');fill('name','Cliente QA');submit();expect(page.locator('main table')).to_contain_text('Cliente QA');nav('orders');click('adminDraft');choose('company','pw');choose('channel','pos');choose('lineSku','QA-001');fill('lineQty',2);submit();assert any(o['items'][0]['sku']=='QA-001' and not o['site'] for o in state()['orders'])
+  nav('customers');click('customer.add');fill('name','Cliente QA');submit();expect(page.locator('main table')).to_contain_text('Cliente QA')
+  nav('orders');click('adminDraft');choose('company','pw');choose('channel','pos')
+  for field,query in [('customer','Cliente QA'),('lineSku','QA-001')]:
+   picker=page.locator(f'dialog [data-record="{field}"]')
+   picker.locator('summary').click()
+   picker.get_by_role('searchbox').fill(query)
+   picker.locator('tbody tr:visible').click()
+   expect(picker.locator('summary')).to_contain_text(query)
+  fill('lineQty',2);submit()
+  assert state()['orders'][-1]['customer']==state()['customers'][-1]['id']
+  assert state()['orders'][-1]['items'][0]['sku']=='QA-001'
  test('Cliente y borrador administrativo',t4)
  def t5():
   nav('inventory');click('reserve');fill('qty',3);fill('ref','QA reserva');submit();expect(page.locator('main')).to_contain_text('QA reserva');rid=state()['reservations'][-1]['id'];click('release',rid);submit();expect(page.locator('main')).to_contain_text('Liberada');click('movement');fill('qty',5);fill('reason','QA recepción');submit();assert next(x for x in state()['balances'] if x['sku']=='DEMO-TAR-001' and x['loc']=='l1')['physical']==105
@@ -60,7 +70,7 @@ with sync_playwright() as p:
    click('route.edit');page.locator('dialog .routeEdit').first.locator('[name=enabled]').uncheck();submit()
    expect(page.locator('main')).to_contain_text('Ruta propia')
    page.locator('[name=bomQty]').fill('3');expect(page.locator('#bomResult')).to_contain_text('3,3')
-   page.screenshot(path=str(HTML.parent/'nexus-manufacturing.png'),full_page=True)
+   page.screenshot(path=str(HTML.parent/'perfectwork-manufacturing.png'),full_page=True)
  test('Fabricación: revisión por SKU y cálculo BOM',t6)
  def t7():
    nav('adminCash');click('adminCash.open','pw');fill('amount',50000);submit();expect(page.locator('main')).to_contain_text('Abierta');login('u3');assert page.locator('aside .nav').count()==2;nav('adminCash');expect(page.locator('main')).to_contain_text('PerfectWork');expect(page.locator('main table').first).not_to_contain_text('Supercupos');assert page.locator('main button[data-action="adminCash.close"]').count()==0
@@ -70,7 +80,7 @@ with sync_playwright() as p:
   login('u4');nav('identity');expect(page.locator('main')).to_contain_text('Cuentas');assert page.locator('main button[data-action="user.add"]').count()==0;click('identityTab','roles');expect(page.locator('main')).to_contain_text('Roles delegados');assert page.locator('main button[data-action="role.add"]').count()==0
  test('Lector identidad sin escrituras',t8)
  def t9():
-  login('u1','s1');assert page.locator('aside .nav').count()==4;nav('posCash');click('posCash.open');fill('amount',50000);submit();nav('sale');click('cart.add','DEMO-TAR-001');click('cart.add','DEMO-TAR-001');click('pos.quote');expect(page.locator('main')).to_contain_text('Cotización revisada');page.screenshot(path=str(HTML.parent/'nexus-pos.png'),full_page=True);click('pos.confirm');expect(page.locator('h1')).to_have_text('Pedidos de sede');o=next(x for x in state()['orders'] if x['site']=='s1');assert o['total']==2500000;assert o['status']=='confirmed';assert state()['reservations'][-1]['qty']==2
+  login('u1','s1');assert page.locator('aside .nav').count()==4;nav('posCash');click('posCash.open');fill('amount',50000);submit();nav('sale');click('cart.add','DEMO-TAR-001');click('cart.add','DEMO-TAR-001');click('pos.quote');expect(page.locator('main')).to_contain_text('Cotización revisada');page.screenshot(path=str(HTML.parent/'perfectwork-pos.png'),full_page=True);click('pos.confirm');expect(page.locator('h1')).to_have_text('Pedidos de sede');o=next(x for x in state()['orders'] if x['site']=='s1');assert o['total']==2500000;assert o['status']=='confirmed';assert state()['reservations'][-1]['qty']==2
  test('POS: caja, carrito, cotizar y confirmar',t9)
  def t10():
   o=next(x for x in state()['orders'] if x['site']=='s1');oid=o['id'];click('posOrder',oid);fill('amount',25001);page.locator('dialog [type=submit]').click();expect(page.locator('#modalError')).to_contain_text('no superar el saldo');fill('amount',10000);submit();click('posOrder',oid);fill('amount',15000);submit();click('posOrder',oid);expect(page.locator('dialog')).to_contain_text('Saldo cero');submit();expect(page.locator('main')).to_contain_text('Entregado');nav('posCash');click('posCash.close');expect(page.locator('dialog [name=amount]')).to_have_value('75000');submit();assert state()['posCash'][-1]['difference']==0
@@ -113,11 +123,11 @@ with sync_playwright() as p:
   login('u2','s2');nav('posCash');click('posCash.open');fill('amount',0);submit();nav('sale');click('cart.add','DEMO-TAR-001');click('cart.add','DEMO-TAR-002');page.locator('[data-cartqty=DEMO-TAR-001]').fill('3');click('pos.quote');expect(page.locator('main')).to_contain_text('Cotización revisada');click('pos.confirm');o=next(x for x in state()['orders'] if x['site']=='s2');assert o['total']==4200000 and len(o['items'])==2;login('u0')
  test('POS multirenglón y cambio directo de cantidad',extra3)
  def t13():
-   nav('audit');expect(page.locator('main')).to_contain_text('pos.deliver');page.set_viewport_size({'width':390,'height':844});expect(page.locator('.mobile').first).to_be_visible();assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+   nav('audit');expect(page.locator('main')).to_contain_text('Pedido entregado');page.set_viewport_size({'width':390,'height':844});expect(page.locator('.mobile').first).to_be_visible();assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
    click('menu',where=page.locator('.top'));nav('manufacturing')
    expect(page.get_by_role('table',name='Productos')).to_be_visible()
    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
-   click('menu',where=page.locator('.top'));nav('home');expect(page.locator('h1')).to_have_text('Centro de operaciones');assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth');page.screenshot(path=str(HTML.parent/'nexus-mobile.png'),full_page=True)
+   click('menu',where=page.locator('.top'));nav('home');expect(page.locator('h1')).to_have_text('Centro de operaciones');assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth');page.screenshot(path=str(HTML.parent/'perfectwork-mobile.png'),full_page=True)
  test('Auditoría y navegación móvil 390 px',t13)
  assert not errors,errors
  print('PASS Sin errores JavaScript no capturados',flush=True);results.append(('PASS','Sin errores JavaScript no capturados'))

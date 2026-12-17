@@ -1,5 +1,5 @@
-/* NEXUS local demo domain. This is not a production authorization boundary. */
-const NEXUS=(()=>{
+/* PerfectWorkModel local demo domain. This is not a production authorization boundary. */
+const PerfectWorkModel=(()=>{
  const clone=x=>JSON.parse(JSON.stringify(x)), now=()=>new Date().toISOString(), uid=(s,p)=>p+'-'+String(++s.seq).padStart(4,'0');
  const fail=m=>{throw Error(m)}, check=(v,m)=>{if(!v)fail(m);return v};
  const text=(v,m='Completa el campo obligatorio.')=>{let t=String(v??'').trim();check(t,m);return t};
@@ -139,4 +139,4 @@ const NEXUS=(()=>{
  }
  return {initial,actor,permit,visible,apply,quote,balance,variant,variants,offer,currentPrices,price,route,clone,openCash,num,cents,amount,stageLinks,withProcessVersion};
 })();
-if(typeof module!=='undefined')module.exports=NEXUS;
+if(typeof module!=='undefined')module.exports=PerfectWorkModel;

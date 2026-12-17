@@ -9,7 +9,7 @@ with sync_playwright() as playwright:
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.evaluate("""()=>{let m=new Map;Object.defineProperty(window,'localStorage',{value:{
         getItem:k=>m.get(k)||null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)}})}""")
-    page.set_content((directory / 'NEXUS_Demo.html').read_text())
+    page.set_content((directory / 'PerfectWork_Demo.html').read_text())
 
     def action(name, record=None):
         target = f'button[data-action="{name}"]'
@@ -21,7 +21,7 @@ with sync_playwright() as playwright:
         page.locator(f'button[data-cv="{name}"]').click()
 
     def state():
-        return page.evaluate("JSON.parse(localStorage.getItem('nexus-demo-v2'))")
+        return page.evaluate("JSON.parse(localStorage.getItem('perfectwork-demo-v2'))")
 
     def save():
         page.locator('dialog [type=submit]').click()
@@ -29,6 +29,13 @@ with sync_playwright() as playwright:
 
     page.locator('#loginForm [type=submit]').click()
     page.locator('aside [data-id=manufacturing]').click()
+    page.get_by_role('button',name='Minimizar Productos y variantes').click()
+    expect(page.get_by_role('table',name='Productos')).not_to_be_visible()
+    page.get_by_role('button',name='Mostrar Productos y variantes').click()
+    page.get_by_role('button',name='Ocultar descripciones').click()
+    expect(page.locator('.panel-note').first).not_to_be_visible()
+    page.get_by_role('button',name='Mostrar descripciones').click()
+    expect(page.locator('.panel-note').first).to_be_visible()
     action('template.version')
     editor = page.locator('dialog')
     expect(editor.get_by_text('La versión anterior y sus conexiones se conservan.', exact=False)).to_be_visible()
@@ -55,6 +62,10 @@ with sync_playwright() as playwright:
     expect(route_panel).to_contain_text('Plantilla v1')
     review.click()
     switch = editor.get_by_role('switch', name='2.01 · Preparar archivo')
+    editor.get_by_role('button',name='Omitir todas en etapa 2').click()
+    expect(editor.locator('[data-stage-link]')).to_have_count(1)
+    editor.get_by_role('button',name='Activar todas en etapa 2').click()
+    expect(editor.locator('[data-stage-link]')).to_have_count(12)
     switch.uncheck()
     expect(switch).not_to_be_checked()
     expect(switch).to_be_focused()
@@ -118,6 +129,7 @@ with sync_playwright() as playwright:
     library.get_by_role('button', name='Revisar actualización a v3').click()
     save()
     route_panel.get_by_text('Historial de revisiones',exact=True).click()
+    expect(route_panel.get_by_role('table',name='Revisiones de ruta')).to_contain_text('Preparación v3')
     action('fab.routeVersion', '1')
     expect(route_panel).to_contain_text('Estás consultando una revisión anterior')
     expect(route_panel).to_contain_text('Plantilla v1')

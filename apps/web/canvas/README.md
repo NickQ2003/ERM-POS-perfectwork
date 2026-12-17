@@ -1,14 +1,19 @@
-# NEXUS ERP · Demo UX/UI V2
+# PerfectWork · Supercupos · Demo UX/UI V2
 
 Prototipo funcional autónomo para evaluar la experiencia administrativa multempresa de PerfectWork y Supercupos. Basado en `UX_UI_FUNCTIONAL_CONTEXT.md` (corte db0371b del 10 de diciembre de 2026) y el árbol de rutas del ZIP original `apps/web`. No es una compilación de React ni una aplicación conectada al backend. No requiere instalar dependencias para abrir la demo.
 
 ## Abrir y probar
 
-1. Abra [Canvas en Docker](http://127.0.0.1:5173/app) con el Compose del repositorio, o ejecute `python3 build.py` en este directorio y abra `NEXUS_Demo.html` en Chrome, Chromium, Edge o Firefox. El archivo contiene CSS y JavaScript, sin dependencias externas.
+1. Abra [Canvas en Docker](http://127.0.0.1:5173/app) con el Compose del repositorio, o ejecute `python3 build.py` en este directorio y abra `PerfectWork_Demo.html` en Chrome, Chromium, Edge o Firefox. El archivo contiene CSS y JavaScript, sin dependencias externas.
 2. Elija un perfil de demo para completar la cuenta y el espacio, y pulse **Ingresar a la demo**. Elija **Propietario global** para configurar catálogo, inventario y fabricación. Los accesos `/login` y `/pos` muestran solo los perfiles de consola y de punto de venta, respectivamente.
 3. **Cambiar perfil** permite alternar entre administración, cajero, supervisor y los perfiles de consulta. Cada uno ve sus módulos y acciones. El perfil se conserva al recargar la misma pestaña; **Salir del perfil** vuelve a la selección.
-4. `Guía de prueba` contiene un recorrido sugerido. `Reiniciar demo` restaura los datos originales.
+4. `Guía rápida` contiene un recorrido sugerido. `Reiniciar demo` restaura los datos originales.
 5. El estado se conserva localmente con `localStorage` si el navegador lo permite. Si se bloquea o se supera su capacidad, el estado queda en memoria durante la sesión y se muestra un aviso. No hay sincronización entre usuarios ni pestañas.
+
+### Trabajar con listas y rutas
+La flecha de cada sección minimiza o expande su contenido. **Ocultar descripciones** simplifica la vista y se recuerda en este navegador. En Auditoría y en las versiones de fabricación, las notas explican los cambios. En Catálogo, Inventario y borradores, abre el registro seleccionado para buscar por nombre o código y pulsa una fila.
+
+En Fabricación, comprueba el producto y la ruta seleccionada antes de abrir **Editar ruta en canvas**. Arrastra un proceso o usa **Antes** y **Después**. Para elegir una sola variante, pulsa **Ninguna** en esa etapa y activa la que necesitas. Revisa las conexiones y pulsa **Guardar revisión**.
 
 ### Recorrido comercial de referencia (datos iniciales)
 - Propietario: catalogue las tarjetas de presentación (`DEMO-TAR-001`) con $12.500 COP PerfectWork y $10.000 COP Supercupos por pack, inventario inicial 100 en almacén central (20 en almacén auxiliar independiente).

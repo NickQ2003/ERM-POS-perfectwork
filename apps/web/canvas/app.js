@@ -1,11 +1,70 @@
 (()=>{
 'use strict';
-const M=NEXUS,$=s=>document.querySelector(s),root=$('#app'),dialog=$('#modal');let S;try{S=JSON.parse(localStorage.getItem('nexus-demo-v2'))||M.initial()}catch{S=M.initial()}
+function restore(storage,key,legacy){
+ const current=storage.getItem(key);
+ if(current!==null)return current;
+ const saved=storage.getItem(legacy);
+ if(saved!==null){
+  JSON.parse(saved);
+  try{storage.setItem(key,saved);storage.removeItem(legacy)}catch{}
+ }
+ return saved
+}
+const notes={
+ 'Productos y variantes':'Elige el producto y después la ruta base o un SKU. La base se comparte con las variantes sin ruta propia.',
+ 'Biblioteca de procesos':'Una plantilla define las etapas. Crear una versión no modifica las rutas guardadas.',
+ 'Ruta de producto':'El orden indica cómo se fabrica. Revisa las actualizaciones antes de guardar una nueva revisión.',
+ 'Receta BOM':'La receta indica cuánto material necesitas por unidad. Cambiar la cantidad solo recalcula el total.',
+ 'Productos compartidos':'Abre un producto para editar variantes, precios y canales de venta.',
+ 'Directorio global':'Los datos del cliente se comparten entre ambas empresas.',
+ 'Borradores de consola':'Guardar un borrador no reserva existencias ni genera cobros.',
+ 'Ámbito de inventario':'Los saldos corresponden al titular, la ubicación y el producto elegidos.',
+ 'Kardex':'Cada entrada o salida modifica el saldo físico. Las reservas se muestran por separado.',
+ 'Reservas':'Al liberar una reserva aumenta el disponible sin cambiar el físico.',
+ 'Caja por empresa':'La apertura y el cierre se registran por empresa, por separado de las cajas de sede.',
+ 'Confirmados':'El abono reduce el saldo. La entrega descuenta las existencias reservadas.',
+ 'Asignaciones de acceso POS':'El perfil asignado determina las tareas disponibles en cada sede.',
+ 'Roles delegados':'Los permisos del rol se aplican a las cuentas que lo tienen asignado.',
+ 'Actividad local de la demo':'Los cambios más recientes aparecen primero.'
+};
+const folded=new Set();
+let hideNotes=false;
+try{hideNotes=localStorage.getItem('perfectwork-compact')==='1'}catch{}
+function panel(title,body,actions=''){
+ const note=notes[title.split(' · ')[0]];
+ const key=page+':'+title,closed=folded.has(key);
+ return `<section class="panel"><div class="panelhead">
+  <div><h2>${title}</h2>${note?`<small class="panel-note">${note}</small>`:''}</div>
+  <div class="actions">${actions}<button type="button" class="fold" data-fold="${esc(key)}" aria-expanded="${!closed}" aria-label="${closed?'Mostrar':'Minimizar'} ${title}">⌃</button></div>
+ </div><div class="panel-content" ${closed?'hidden':''}>${body}</div></section>`
+}
+function displayNotes(){
+ document.body.classList.toggle('compact',hideNotes);
+ root.querySelector('[data-notes]').textContent=hideNotes?'Mostrar descripciones':'Ocultar descripciones'
+}
+document.addEventListener('click',event=>{
+ const button=event.target.closest('button');
+ if(!button)return;
+ if(button.hasAttribute('data-notes')){
+  hideNotes=!hideNotes;
+  displayNotes();
+  try{localStorage.setItem('perfectwork-compact',hideNotes?'1':'0')}catch{}
+ }
+ if(button.hasAttribute('data-fold')){
+  const section=button.closest('.panel'),content=section.querySelector(':scope > .panel-content');
+  content.hidden=!content.hidden;
+  if(content.hidden)folded.add(button.dataset.fold);
+  else folded.delete(button.dataset.fold);
+  button.setAttribute('aria-expanded',String(!content.hidden));
+  button.setAttribute('aria-label',(content.hidden?'Mostrar ':'Minimizar ')+section.querySelector('h2').textContent)
+ }
+});
+const M=PerfectWorkModel,$=s=>document.querySelector(s),root=$('#app'),dialog=$('#modal');let S;try{S=JSON.parse(restore(localStorage,'perfectwork-demo-v2','nexus-demo-v2'))||M.initial()}catch{S=M.initial()}
  const entryMode=location.pathname==='/pos'?'pos':location.pathname==='/login'?'console':'all';
- const sessionKey='nexus-demo-profile';
+ const sessionKey='perfectwork-demo-profile';
  let session=null;
  if(entryMode==='all'){
-  try{session=JSON.parse(sessionStorage.getItem(sessionKey))}catch{}
+  try{session=JSON.parse(restore(sessionStorage,sessionKey,'nexus-demo-profile'))}catch{}
  }
  let context='*',page='home',detail=null,sku=null,tab='Datos',filter='',stockScope={owner:'t1',loc:'l1',sku:'DEMO-TAR-001'},fabrication={product:'p2',sku:'',template:'w1',routeVersion:'',bomVersion:''},identityTab='users',cart=[],draftId=null,quotation=null,notice=null,menuOpen=false,modalHandler=null;
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const fmt=n=>Number(n).toLocaleString('es-CO',{maximumFractionDigits:6}),money=n=>n==null?'—':(n/100).toLocaleString('es-CO',{style:'currency',currency:'COP',maximumFractionDigits:2,minimumFractionDigits:0}),date=d=>d?new Date(d).toLocaleString('es-CO',{dateStyle:'short',timeStyle:'short'}):'—';
@@ -13,13 +72,13 @@ const by=(xs,id)=>xs.find(x=>x.id===id), cname=id=>by(S.companies,id)?.name||id,
 const labels={home:'Centro de operaciones',catalog:'Catálogo',customers:'Clientes',orders:'Pedidos administrativos',inventory:'Inventario',manufacturing:'Fabricación',adminCash:'Caja administrativa',companies:'Empresas y sedes',identity:'Usuarios y roles',audit:'Auditoría',sale:'Nueva venta',posOrders:'Pedidos de sede',posCash:'Caja POS'};
 const icons={home:'M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h7v7h-7z',catalog:'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10',customers:'M4 21v-3a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v3M12 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8',orders:'M4 5h16v16H4zM8 3h8v5H8zM8 12h8m-8 4h8',inventory:'M3 12h8v9H3zm10 0h8v9h-8zM8 3h8v7H8z',manufacturing:'M3 3h7v7H3zm11 11h7v7h-7zM6 10v8h8',adminCash:'M3 6h18v14H3zM21 11h-6v5h6',companies:'M3 10l3-6h12l3 6M4 10h16v10H4zm6 10v-6h4v6',identity:'M12 3l8 3v6c0 5-5 8-8 10-3-2-8-5-8-10V6zM8 12l3 3 5-6',audit:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 4v5l4 2',sale:'M3 4h3l3 11h10l3-8H7M10 20h.1M18 20h.1',posOrders:'M4 4h16v16H4zM8 9h8m-8 5h8',posCash:'M3 6h18v14H3zM21 11h-6v5h6',menu:'M3 6h18M3 12h18M3 18h18',plus:'M12 4v16M4 12h16',search:'M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm5 12 6 6',arrow:'M5 12h14m-6-6 6 6-6 6'};const icon=k=>`<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[k]||icons.catalog}"/></svg>`;
 const actor=()=>M.actor(S,session),can=(p,c)=>M.permit(actor(),p,c),owner=()=>actor().owner,site=()=>actor().site,allowed=()=>M.visible(S,session),companies=()=>S.companies.filter(c=>context==='*'||c.id===context),cashCompanies=()=>S.companies.filter(c=>can('cash:read',c.id)&&(context==='*'||context===c.id));
-const btn=(t,a,id='',cls='',disabled=false)=>`<button type="button" class="${cls}" data-action="${a}" data-id="${esc(id)}" ${disabled?'disabled':''}>${t}</button>`,link=(t,a,id='')=>btn(t,a,id,'link'),tag=(t,c='')=>`<span class="badge ${c}">${esc(t)}</span>`,panel=(t,body,actions='')=>`<section class="panel"><div class="panelhead"><h2>${t}</h2>${actions?`<div class="actions">${actions}</div>`:''}</div>${body}</section>`,table=(heads,rows)=>rows.length?`<div class="tablewrap"><table><thead><tr>${heads.map(h=>`<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:empty('Sin registros','Aún no hay elementos en este contexto.'),empty=(title,msg)=>`<div class="empty">${icon('catalog')}<h3>${title}</h3><p>${msg}</p></div>`,metric=(t,v,sub,i)=>`<div class="card"><div class="row"><span class="muted">${t}</span><span class="metricicon">${icon(i)}</span></div><div class="metric">${v}</div><small>${sub}</small></div>`,grid=c=>`<div class="grid">${c}</div>`,info=t=>`<div class="notice info">${t}</div>`,warn=t=>`<div class="notice">${t}</div>`;
-const options=(xs,v)=>xs.map(([id,n])=>`<option value="${esc(id)}" ${String(id)===String(v)?'selected':''}>${esc(n)}</option>`).join(''),opts=xs=>xs.map(x=>[x.id,x.name]),vopts=()=>M.variants(S).map(v=>[v.sku,v.product.name+' · '+v.sku]),field=(label,name,value='',type='text',required=true,extra='')=>`<label class="field"><span>${label}</span><input name="${name}" type="${type}" value="${esc(value)}" ${required?'required':''} ${extra}></label>`,sel=(label,name,xs,v)=>`<label class="field"><span>${label}</span><select name="${name}">${options(xs,v)}</select></label>`,area=(label,name,value='')=>`<label class="field full"><span>${label}</span><textarea name="${name}" rows="3">${esc(value)}</textarea></label>`,check=(label,name,value)=>`<label class="checkline"><input type="checkbox" name="${name}" ${value?'checked':''}>${esc(label)}</label>`,form=h=>`<div class="form">${h}</div>`;
-function commit(a,d={},message='Cambios guardados.'){let out=M.apply(S,session,a,d);S=out.state;try{localStorage.setItem('nexus-demo-v2',JSON.stringify(S))}catch{notice={error:true,text:'Cambios guardados en memoria; almacenamiento local lleno o no disponible.'}}if(!notice?.error)notice={text:message};return out.result}
+const btn=(t,a,id='',cls='',disabled=false)=>`<button type="button" class="${cls}" data-action="${a}" data-id="${esc(id)}" ${disabled?'disabled':''}>${t}</button>`,link=(t,a,id='')=>btn(t,a,id,'link'),tag=(t,c='')=>`<span class="badge ${c}">${esc(t)}</span>`,table=(heads,rows)=>rows.length?`<div class="tablewrap"><table><thead><tr>${heads.map(h=>`<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:empty('Sin registros','Aún no hay elementos en este contexto.'),empty=(title,msg)=>`<div class="empty">${icon('catalog')}<h3>${title}</h3><p>${msg}</p></div>`,metric=(t,v,sub,i)=>`<div class="card"><div class="row"><span class="muted">${t}</span><span class="metricicon">${icon(i)}</span></div><div class="metric">${v}</div><small>${sub}</small></div>`,grid=c=>`<div class="grid">${c}</div>`,info=t=>`<div class="notice info">${t}</div>`,warn=t=>`<div class="notice">${t}</div>`;
+const options=(xs,v)=>xs.map(([id,n])=>`<option value="${esc(id)}" ${String(id)===String(v)?'selected':''}>${esc(n)}</option>`).join(''),opts=xs=>xs.map(x=>[x.id,x.name]),vopts=()=>M.variants(S).map(v=>[v.sku,v.product.name+' · '+v.name+' · '+v.sku]),field=(label,name,value='',type='text',required=true,extra='')=>`<label class="field"><span>${label}</span><input name="${name}" type="${type}" value="${esc(value)}" ${required?'required':''} ${extra}></label>`,sel=(label,name,xs,v)=>`<label class="field"><span>${label}</span><select name="${name}">${options(xs,v)}</select></label>`,area=(label,name,value='')=>`<label class="field full"><span>${label}</span><textarea name="${name}" rows="3">${esc(value)}</textarea></label>`,check=(label,name,value)=>`<label class="checkline"><input type="checkbox" name="${name}" ${value?'checked':''}>${esc(label)}</label>`,form=h=>`<div class="form">${h}</div>`;
+function commit(a,d={},message='Cambios guardados.'){let out=M.apply(S,session,a,d);S=out.state;try{localStorage.setItem('perfectwork-demo-v2',JSON.stringify(S))}catch{notice={error:true,text:'Cambios guardados en memoria; almacenamiento local lleno o no disponible.'}}if(!notice?.error)notice={text:message};return out.result}
 function modal(title,html,fn,submit='Guardar'){dialog.innerHTML=`<form id="modalForm"><div class="modalhead"><h2>${title}</h2><button type="button" data-close aria-label="Cerrar">×</button></div><div class="modalbody"><div id="modalError" role="alert"></div>${html}</div><div class="modalfoot"><button type="button" data-close>Cancelar</button><button type="submit" class="primary">${submit}</button></div></form>`;modalHandler=fn;dialog.showModal()}
 function edit(title,html,action,transform=d=>d,msg){modal(title,form(html),d=>commit(action,transform(d),msg))}
 function confirm(title,desc,action,data){modal(title,`<p>${desc}</p>`,()=>commit(action,data),'Confirmar')}
-function go(p){if(!allowed().includes(p))return;page=p;detail=null;filter='';notice=null;menuOpen=false;render()}
+function go(p){if(!allowed().includes(p))return;page=p;detail=null;filter='';notice=null;menuOpen=false;render();window.scrollTo(0,0)}
 function showProduct(id,s=null,t='Oferta comercial'){page='catalog';detail=id;sku=s||by(S.products,id)?.variants[0]?.sku||null;tab=t;render()}
 function scopeKeys(){return stockScope}const status=o=>o.delivered?tag('Entregado'):o.status==='draft'?tag('Borrador','neutral'):tag('Confirmado');const paid=o=>(o.payments||[]).reduce((n,p)=>n+p.amount,0);const balance=o=>o.total-paid(o);
  function taskCard(title,description,page){return `<button type="button" class="task-card" data-action="nav" data-id="${page}"><span class="profile-icon">${icon(page)}</span><span><strong>${title}</strong><small>${description}</small></span>${icon('arrow')}</button>`}
@@ -37,21 +96,61 @@ let cs=companies(),os=S.orders.filter(o=>!o.site&&cs.some(c=>c.id===o.company)),
   +panel('Precios que requieren atención',issues.length?issues.map(v=>`<div class="item row"><div><b>${esc(v.product.name)}</b><small> · ${esc(v.sku)}</small></div>${btn('Revisar oferta','product',v.product.id,'small')}</div>`).join(''):info('No hay conflictos de precios en las ofertas publicadas del contexto.'))
  }
 function offerStatus(o){let ps=M.currentPrices(o);return !o?.published?tag('No publicado','neutral'):ps.length!==1?tag(ps.length?'Precios solapados':'Sin precio','warn'):ps[0].amount<=0?tag('Precio cero','warn'):tag('Precio válido')}
-function catalog(){if(!detail){let ps=S.products.filter(p=>(p.name+' '+p.variants.map(v=>v.sku).join(' ')).toLowerCase().includes(filter.toLowerCase()));return panel('Productos compartidos',`<div class="row" style="margin-bottom:14px"><input id="filter" placeholder="Buscar producto o SKU" aria-label="Buscar producto o SKU" value="${esc(filter)}"><span class="muted">${ps.length} productos · catálogo global</span></div>`+table(['Producto','Tipo','Variantes','Estado','Acciones'],ps.map(p=>[`<div class="left"><span class="productglyph">${icon('catalog')}</span><div>${link(esc(p.name),'product',p.id)}<br><small>${esc(p.desc)}</small></div></div>`,types[p.type],p.variants.length,tag(p.active?'Activo':'Dado de baja',p.active?'':'neutral'),btn('Abrir ficha','product',p.id,'small')])) ,btn('Definiciones','definitions')+btn('+ Nuevo producto','product.add','','primary'))}
-let p=by(S.products,detail),v=p.variants.find(v=>v.sku===sku);return `<div class="row" style="margin-bottom:12px">${link('← Volver al catálogo','backCatalog')}<span class="scope">Ficha global</span></div>`+panel(esc(p.name),`<div class="row"><div><p>${esc(p.desc)}</p><div class="tagrow">${tag(types[p.type],'neutral')}${tag(p.active?'Activo':'Dado de baja',p.active?'':'neutral')}</div></div>${p.active?btn('Editar datos','product.edit',p.id):''}</div><div class="divider"></div><div class="row"><label class="field"><span>Variante seleccionada</span><select id="sku">${options(p.variants.map(v=>[v.sku,v.sku+' · '+v.name]),sku)}</select></label>${p.active?btn('+ Variante','variant.add',p.id):''}</div><div class="tabs" role="navigation" aria-label="Ficha del producto">${['Datos','Variantes','Oferta comercial','Imágenes','Existencias','Fabricación'].map(t=>btn(t,'tab',t,t===tab?'active':'')).join('')}</div>${catalogTab(p,v)}`)}
+function catalog(){if(!detail){let ps=S.products.filter(p=>searchText(p.name+' '+p.variants.map(v=>v.sku).join(' ')).includes(searchText(filter)));return panel('Productos compartidos',`<div class="row" style="margin-bottom:14px"><input id="filter" placeholder="Buscar producto o SKU" aria-label="Buscar producto o SKU" value="${esc(filter)}"><span class="muted">${ps.length} productos · catálogo global</span></div>`+table(['Producto','Tipo','Variantes','Estado','Acciones'],ps.map(p=>[`<div class="left"><span class="productglyph">${icon('catalog')}</span><div>${link(esc(p.name),'product',p.id)}<br><small>${esc(p.desc)}</small></div></div>`,types[p.type],p.variants.length,tag(p.active?'Activo':'Dado de baja',p.active?'':'neutral'),btn('Abrir ficha','product',p.id,'small')])) ,btn('Definiciones','definitions')+btn('+ Nuevo producto','product.add','','primary'))}
+let p=by(S.products,detail),v=p.variants.find(v=>v.sku===sku);return `<div class="row" style="margin-bottom:12px">${link('← Volver al catálogo','backCatalog')}<span class="scope">Ficha global</span></div>`+panel(esc(p.name),`<div class="row"><div><p>${esc(p.desc)}</p><div class="tagrow">${tag(types[p.type],'neutral')}${tag(p.active?'Activo':'Dado de baja',p.active?'':'neutral')}</div></div>${p.active?btn('Editar datos','product.edit',p.id):''}</div><div class="divider"></div><div class="row">${recordPicker('Variante','catalogSku',p.variants.map(v=>[v.sku,v.sku+' · '+v.name]),sku)}${p.active?btn('+ Variante','variant.add',p.id):''}</div><div class="tabs" role="navigation" aria-label="Ficha del producto">${['Datos','Variantes','Oferta comercial','Imágenes','Existencias','Fabricación'].map(t=>btn(t,'tab',t,t===tab?'active':'')).join('')}</div>${catalogTab(p,v)}`)}
 function catalogTab(p,v){if(tab==='Datos')return `<h3>Categorías</h3><p>${p.categoryIds.map(id=>tag(by(S.categories,id)?.name||id,'neutral')).join(' ')||'Sin categorías'}</p>${p.active?`<div class="divider"></div>${btn('Dar de baja producto','product.disable',p.id,'danger')}`:''}`;
 if(tab==='Variantes')return table(['SKU','Nombre','Estado','Acciones'],p.variants.map(v=>[esc(v.sku),esc(v.name),tag(v.active?'Activo':'Dado de baja',v.active?'':'neutral'),v.active?btn('Dar de baja','variant.disable',v.sku,'small danger'):'—']));
 if(tab==='Imágenes')return `<div class="grid imagegrid">${p.images.map(i=>`<div class="card"><img alt="${esc(i.name)}" src="${esc(i.url)}"><p>${esc(i.name)}</p>${btn('Retirar','image.remove',i.id,'small danger')}</div>`).join('')}</div>${p.images.length?'':empty('Sin imágenes','Carga una imagen privada para la ficha local.')}${p.active?btn('Añadir imagen','image.add',p.id,'primary'):''}`;
 if(!v)return empty('Crea una variante','La oferta, el inventario y la fabricación se configuran por SKU.');if(tab==='Oferta comercial')return `<p class="muted">${esc(v.sku)} · Precio y publicación son independientes; los importes tienen vigencia.</p><div class="divider"></div>${table(['Empresa','Canal','Precio vigente','Estado comercial','Acciones'],companies().flatMap(c=>[channel(c.id),'pos'].map(ch=>{let o=M.offer(S,v.sku,c.id,ch),ps=M.currentPrices(o);return [esc(c.name),channelName(ch),ps.length===1?money(ps[0].amount):'—',offerStatus(o),p.active&&v.active?btn('Precios','price.history',c.id+'|'+ch,'small')+' '+btn(o?.published?'Retirar':'Publicar','publication',c.id+'|'+ch,'small'):'—']})))}${info('El precio histórico no se sobrescribe. Si hay vigencias simultáneas, cotizar queda bloqueado.')}`;
 if(tab==='Existencias')return table(['Titular','Ubicación','Físico','Reservado','Disponible'],S.owners.flatMap(o=>S.locations.map(l=>{let b=M.balance(S,{owner:o.id,loc:l.id,sku:v.sku});return [esc(o.name),esc(l.name),fmt(b.physical),fmt(b.reserved),fmt(b.available)]})))+info('La empresa activa no cambia el saldo físico.')+btn('Ver Kardex','inventory.sku',v.sku);
 let r=M.route(S,p.id,v.sku),b=S.boms.find(b=>b.sku===v.sku);return `<div class="row"><div><h3>Ruta de fabricación</h3><p>${r.record?tag(r.inherited?'Hereda ruta base':'Ruta propia'):tag('Sin ruta','neutral')}</p></div>${btn('Configurar ruta','fabricate',v.sku)}</div>${r.record?flowView(r.record.versions.at(-1)):''}<div class="divider"><\/div><div class="row"><div><h3>Receta BOM</h3><p>${b?'Versión '+b.versions.at(-1).n:'Sin receta'}</p></div>${btn('Configurar materiales','fabricate',v.sku)}</div>${warn('Configuración solamente. No hay órdenes de taller ejecutables.')}`}
-function customers(){let xs=S.customers.filter(c=>c.name.toLowerCase().includes(filter.toLowerCase()));return panel('Directorio global',`<input id="filter" aria-label="Buscar cliente" placeholder="Buscar cliente" value="${esc(filter)}" style="margin-bottom:14px">`+table(['Cliente','Estado','Acciones'],xs.map(c=>[esc(c.name),tag(c.active?'Activo':'Dado de baja',c.active?'':'neutral'),c.active?btn('Editar','customer.edit',c.id,'small')+' '+btn('Dar de baja','customer.disable',c.id,'small danger'):'—'])),btn('+ Nuevo cliente','customer.add','','primary'))}
+function customers(){let xs=S.customers.filter(c=>searchText(c.name).includes(searchText(filter)));return panel('Directorio global',`<input id="filter" aria-label="Buscar cliente" placeholder="Buscar cliente" value="${esc(filter)}" style="margin-bottom:14px">`+table(['Cliente','Estado','Acciones'],xs.map(c=>[esc(c.name),tag(c.active?'Activo':'Dado de baja',c.active?'':'neutral'),c.active?btn('Editar','customer.edit',c.id,'small')+' '+btn('Dar de baja','customer.disable',c.id,'small danger'):'—'])),btn('+ Nuevo cliente','customer.add','','primary'))}
 function orders(){let xs=S.orders.filter(o=>!o.site&&companies().some(c=>c.id===o.company));return panel('Borradores de consola',table(['Pedido','Empresa','Canal','Cliente','Líneas','Acciones'],xs.map(o=>[esc(o.id),esc(cname(o.company)),channelName(o.channel),esc(by(S.customers,o.customer)?.name||'Sin cliente'),o.items.length,btn('Abrir','adminOrder',o.id,'small')]))+info('Los borradores no reservan stock, no fijan precios y no cobran. Un borrador de canal POS no pertenece a una sede.'),btn('+ Nuevo borrador','adminDraft','','primary'))}
-function inventory(){let k=stockScope,b=M.balance(S,k),rs=S.reservations.filter(r=>r.owner===k.owner&&r.loc===k.loc&&r.sku===k.sku),ms=S.moves.filter(m=>m.owner===k.owner&&m.loc===k.loc&&m.sku===k.sku).slice().reverse();return panel('Ámbito de inventario',form(sel('Titular','stockOwner',opts(S.owners),k.owner)+sel('Ubicación','stockLoc',opts(S.locations),k.loc)+sel('SKU','stockSku',vopts(),k.sku))+`<p class="muted">${esc(vname(k.sku))}</p>`)+grid(metric('Físico',fmt(b.physical),'Existencias reales','inventory')+metric('Reservado',fmt(b.reserved),'Reservas activas','orders')+metric('Disponible',fmt(b.available),'Físico menos reservado','catalog'))+panel('Acciones de inventario',`<div class="actions">${btn('Registrar movimiento','movement','','primary')}${btn('Crear reserva manual','reserve')}</div>`+info('Los saldos no se duplican por tienda. Las reservas vinculadas a ventas no se liberan manualmente (protección propuesta).'))+panel('Reservas',table(['Referencia','Cantidad','Origen','Estado','Acción'],rs.map(r=>[esc(r.ref),fmt(r.qty),r.origin==='manual'?'Manual':'Pedido',tag(({active:'Activa',released:'Liberada',consumed:'Consumida'})[r.status],r.status==='active'?'':'neutral'),r.status==='active'&&r.origin==='manual'?btn('Liberar','release',r.id,'small'):'—'])))+panel('Kardex',table(['Fecha','Movimiento','Motivo','Saldo físico'],ms.map(m=>[date(m.date),(m.delta>0?'+':'')+fmt(m.delta),esc(m.reason),fmt(m.physical)])))}
+function inventory(){let k=stockScope,b=M.balance(S,k),rs=S.reservations.filter(r=>r.owner===k.owner&&r.loc===k.loc&&r.sku===k.sku),ms=S.moves.filter(m=>m.owner===k.owner&&m.loc===k.loc&&m.sku===k.sku).slice().reverse();return panel('Ámbito de inventario',form(sel('Titular','stockOwner',opts(S.owners),k.owner)+sel('Ubicación','stockLoc',opts(S.locations),k.loc)+recordPicker('SKU','stockSku',vopts(),k.sku))+`<p class="muted">${esc(vname(k.sku))}</p>`)+grid(metric('Físico',fmt(b.physical),'Existencias reales','inventory')+metric('Reservado',fmt(b.reserved),'Reservas activas','orders')+metric('Disponible',fmt(b.available),'Físico menos reservado','catalog'))+panel('Acciones de inventario',`<div class="actions">${btn('Registrar movimiento','movement','','primary')}${btn('Crear reserva manual','reserve')}</div>`+info('Los saldos no se duplican por tienda. Las reservas vinculadas a ventas no se liberan manualmente (protección propuesta).'))+panel('Reservas',table(['Referencia','Cantidad','Origen','Estado','Acción'],rs.map(r=>[esc(r.ref),fmt(r.qty),r.origin==='manual'?'Manual':'Pedido',tag(({active:'Activa',released:'Liberada',consumed:'Consumida'})[r.status],r.status==='active'?'':'neutral'),r.status==='active'&&r.origin==='manual'?btn('Liberar','release',r.id,'small'):'—'])))+panel('Kardex',table(['Fecha','Movimiento','Motivo','Saldo físico'],ms.map(m=>[date(m.date),(m.delta>0?'+':'')+fmt(m.delta),esc(m.reason),fmt(m.physical)])))}
  const libraryTemplates=()=>S.templates.filter(template=>!template.archived);
  const archivedLabel=template=>template.archived?tag('Fuera de la biblioteca','neutral'):'';
  const fabricationFilters={};
  const searchText=value=>String(value).normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().trim();
+ function recordPicker(label,field,options,selected){
+  if(!options.length)return '<small>Sin opciones disponibles</small>';
+  const name=options.find(([id])=>id===selected)?.[1]??selected;
+  const rows=options.map(([id,name])=>({id,name,cells:[esc(name)]}));
+  return `<details class="record" data-record="${field}">
+   <summary>${label}: <strong>${esc(name)}</strong></summary>
+   <input type="hidden" name="${field}" value="${esc(selected)}">
+   ${fabricationTable({title:label,columns:[label],rows,selected,search:'Buscar '+label.toLowerCase()})}
+  </details>`
+ }
+ document.addEventListener('click',event=>{
+  const row=event.target.closest('[data-search-value]');
+  if(!row)return;
+  const choice=row.querySelector('[data-fab-choice]');
+  if(!event.target.closest('button')){choice.click();return}
+  const record=choice.closest('[data-record]');
+  if(!record)return;
+  const field=record.dataset.record,id=choice.dataset.id;
+  if(field==='stockSku'||field==='catalogSku'){
+   if(field==='stockSku')stockScope.sku=id;
+   else sku=id;
+   render();
+   root.querySelector(`[data-record="${field}"] summary`).focus();
+   return
+  }
+  record.querySelector('input[type=hidden]').value=id;
+  record.querySelector('strong').textContent=row.cells[0].textContent;
+  finishChoice(record,choice)
+ });
+ function finishChoice(container,choice){
+  for(const button of container.querySelectorAll('[data-fab-choice]')){
+   const active=button===choice;
+   button.closest('tr').classList.toggle('selected-row',active);
+   button.setAttribute('aria-pressed',String(active));
+   button.setAttribute('aria-label',(active?'Seleccionado: ':'Seleccionar ')+button.closest('tr').dataset.searchValue);
+   button.textContent=active?'Seleccionado':'Seleccionar'
+  }
+  container.open=false;
+  container.querySelector('summary').focus()
+ }
  function fabricationTable({title,columns,rows,selected,action,search,filterKey}){
   const query=fabricationFilters[filterKey]??'';
   const matches=row=>searchText(row.search??row.name).includes(searchText(query));
@@ -67,8 +166,30 @@ function inventory(){let k=stockScope,b=M.balance(S,k),rs=S.reservations.filter(
    <tbody>${rowMarkup}<tr data-fab-empty ${rows.some(matches)?'hidden':''}><td colspan="${columns.length+1}">${rows.length?'No hay coincidencias.':'No hay opciones disponibles.'}</td></tr></tbody></table></div>
   </div>`
  }
+ function changeNote(versions,index){
+  const version=versions[index],previous=versions[index-1];
+  if(!previous)return '<small class="panel-note">Versión inicial</small>';
+  function entries(v){
+   if(v.components)return v.components.map(c=>[c.sku,`${c.sku}: ${fmt(c.qty)} ${c.unit}`]);
+   if(v.processes)return v.processes.map((p,i)=>{
+    const template=by(S.templates,p.template),version=template.versions.find(t=>t.n===p.version);
+    const defaults=new Map(version.steps.map(s=>[s.key,s.enabled]));
+    const active=stageGroups(version).flatMap((group,g)=>
+     group.keys.flatMap((key,j)=>(p.overrides[key]??defaults.get(key))?[stageNumber(g,j,group.keys.length)]:[]));
+    return [p.template,`${i+1}. ${template.name} v${p.version} · ${p.enabled?'activas: '+(active.join(', ')||'ninguna'):'omitido'}`]
+   });
+   return v.steps.map((s,i)=>[s.key,`${i+1}. ${s.name}`])
+  }
+  const before=new Map(entries(previous)),after=new Map(entries(version)),changes=[];
+  for(const [key,value] of after){
+   if(!before.has(key))changes.push('Se agregó '+value);
+   else if(before.get(key)!==value)changes.push(before.get(key)+' → '+value)
+  }
+  for(const [key,value] of before)if(!after.has(key))changes.push('Se quitó '+value);
+  return `<small class="panel-note">${changes.length?esc(changes.slice(0,2).join(' · '))+(changes.length>2?` y ${changes.length-2} más`:''):'Sin cambios visibles en la lista'}</small>`
+ }
  function versionTable(title,versions,selected,action){
-  return fabricationTable({title,columns:['Versión'],selected,action,rows:[...versions].reverse().map(v=>({id:String(v.n),name:'v'+v.n,cells:['v'+v.n]}))})
+  return fabricationTable({title,columns:['Versión'],selected,action,rows:versions.map((v,i)=>({id:String(v.n),name:'v'+v.n,cells:['v'+v.n+changeNote(versions,i)]})).reverse()})
  }
  function templateVersionTable(template,selected){
   const versions=template.versions.filter(v=>!template.archived||v.n===selected);
@@ -98,7 +219,7 @@ function inventory(){let k=stockScope,b=M.balance(S,k),rs=S.reservations.filter(
    search:'Buscar plantilla por nombre',filterKey:'template',
    rows:templates.map(t=>({id:t.id,name:t.name,cells:[esc(t.name),t.versions.length?'v'+t.versions.at(-1).n:'Sin versiones']}))})
    +`<details class="fab-details"><summary>Versiones de ${esc(template.name)}</summary>${table(['Versión','Etapas','Conexiones'],[...template.versions].reverse().map(v=>[
-    'v'+v.n,stageGroups(v).map(group=>esc(group.name)+(group.keys.length>1?' ('+group.keys.length+' variantes)':'')).join(' → '),
+    'v'+v.n+changeNote(template.versions,template.versions.indexOf(v)),stageGroups(v).map(group=>esc(group.name)+(group.keys.length>1?' ('+group.keys.length+' variantes)':'')).join(' → '),
     v.groups?'Automáticas':v.links.map(link=>link.map(key=>esc(v.steps.find(step=>step.key===key)?.name||key)).join(' → ')).join(' · ')||'Sin conexiones'
    ]))}</details>`:empty('No hay plantillas en la biblioteca','Usa + Plantilla para crear un proceso.');
   const actions=btn('+ Plantilla','template.add')+(template?btn('+ Nueva versión visual','template.version',template.id,'primary')+btn('Eliminar de la biblioteca','template.archive',template.id,'danger'):'');
@@ -129,14 +250,14 @@ function inventory(){let k=stockScope,b=M.balance(S,k),rs=S.reservations.filter(
     const route=M.route(S,p.id,variant.sku);
     return {id:variant.sku,name:variant.name,search:variant.name+' '+variant.sku,cells:[esc(variant.name),esc(variant.sku),!route.record?'Sin ruta':route.inherited?'Hereda ruta base':'Ruta propia']}
    })]});
-  return warn('Configuración de fabricación · no ejecuta órdenes, no reserva ni consume materiales.')
+  return `<div class="route-bar"><div><small>Ruta seleccionada</small><strong>${esc(p.name)} · ${esc(sk||'Ruta base')}</strong></div>${btn('Editar ruta en canvas','canvas.route','','primary')}</div>`
    +panel('Productos y variantes',`<div class="fab-scope"><div><h3>Productos</h3>${productTable}</div><div><h3>Ruta base y variantes</h3>${scopeTable}</div></div>`)
    +processLibrary(templates,t,relation)
    +panel('Ruta de producto',`<div class="item row"><strong>${esc(p.name)} · ${esc(sk||'Ruta base')}</strong><div>${tag(!r.record?'Sin ruta':r.inherited?'Hereda ruta base':sk?'Ruta propia':'Ruta base','neutral')} ${rev?' · Revisión '+rev.n:''}</div></div>`
     +(r.record?`<details class="fab-details" ${fabrication.routeVersion?'open':''}><summary>Historial de revisiones</summary>${versionTable('Revisiones de ruta',r.record.versions,String(rev.n),'fab.routeVersion')}</details>`:'')
     +(rev&&rev!==current?info('Estás consultando una revisión anterior. Los cambios se guardan a partir de la ruta vigente.'):'')
     +(rev?flowView(rev,rev===current):empty('Sin ruta','Agrega un proceso de la biblioteca y guarda la primera revisión.'))
-    +`<div class="actions" style="margin-top:14px">${btn(sk?'Guardar ruta de la variante':'Guardar ruta base','route.edit')}${btn('Editar ruta en canvas','canvas.route','','primary')}</div>`)
+    +`<div class="actions" style="margin-top:14px">${btn(sk?'Editar variante en lista':'Editar ruta en lista','route.edit')}</div>`)
    +panel('Receta BOM · '+esc(bomSku||'Sin SKU'),bv?`<details class="fab-details" ${fabrication.bomVersion?'open':''}><summary>Versiones de la receta · v${bv.n}</summary>${versionTable('Versiones de la receta',b.versions,String(bv.n),'fab.bomVersion')}</details>`+form(field('Cantidad a fabricar','bomQty','2','number',true,'min="0.000001" step="any"'))+`<div id="bomResult" style="margin-top:14px">${bomResult(bv,2)}</div>`:empty('Sin receta','Crea una versión sellada de materiales.'),btn('+ Versión BOM','bom.edit','','primary',!bomSku))
  }
 function bomResult(v,n){return table(['Insumo','Por unidad','Requerido','Unidad'],v.components.map(c=>[esc(vname(c.sku)),fmt(c.qty),fmt(Math.round(n*c.qty*1e6)/1e6),esc(c.unit)]))}
@@ -172,13 +293,37 @@ function companySettings(){return panel('Empresas',table(['Empresa','Modelo','Ca
   return tabsMarkup+panel('Asignaciones de acceso POS',table(['Usuario','Sede','Perfil','Acciones'],S.assignments.map(a=>[esc(by(S.users,a.user)?.name),esc(by(S.sites,a.site)?.name),a.profile==='cajero'?'Cajero':'Supervisor',btn('Revocar','assignment.revoke',a.user+'|'+a.site,'small danger')])),btn('+ Asignar sede','assignment.set','','primary'))
    +info('Cajero y supervisor operan pedidos y caja de su propia sede. La consola administrativa usa un perfil independiente.')
  }
-function audit(){return panel('Actividad local de la demo',table(['Fecha','Actor','Acción','Sede'],S.audit.slice().reverse().map(e=>[date(e.date),esc(by(S.users,e.actor)?.name||e.actor),esc(e.action),esc(by(S.sites,e.site)?.name||'Consola')])))}
+function audit(){
+ const actions={
+  'pos.confirm':['Pedido confirmado','Se reservaron las existencias.'],
+  'pos.pay':['Abono registrado','Se redujo el saldo por cobrar.'],
+  'pos.deliver':['Pedido entregado','Se descontó el stock físico y se consumió la reserva.'],
+  'stock.move':['Movimiento de inventario','Se actualizó el saldo físico en el Kardex.'],
+  'stock.reserve':['Reserva creada','Disminuyó la cantidad disponible.'],
+  'stock.release':['Reserva liberada','Las unidades volvieron a estar disponibles.'],
+  'template.version':['Nueva versión de plantilla','Las rutas existentes conservan su versión.'],
+  'template.archive':['Plantilla retirada','El historial permanece disponible.'],
+  'route.version':['Ruta guardada','Se creó una revisión con los procesos y etapas elegidos.'],
+  'bom.version':['Receta guardada','Se actualizaron los materiales por unidad.'],
+  'assignment.set':['Acceso a sede asignado'],'assignment.revoke':['Acceso a sede revocado'],
+  'site.scope':['Origen de inventario actualizado'],'user.role':['Rol de usuario actualizado'],
+  'publication.set':['Publicación actualizada'],'draft.create':['Borrador creado','Sin reservas ni cobros.']
+ };
+ const subject={company:'Empresa',owner:'Titular',location:'Ubicación',site:'Sede',role:'Rol',user:'Cuenta',definition:'Definición',product:'Producto',variant:'Variante',image:'Imagen',price:'Precio',customer:'Cliente',template:'Plantilla',draft:'Borrador',posCash:'Caja POS',adminCash:'Caja administrativa'};
+ const verb={add:'Alta',edit:'Edición',update:'Actualización',disable:'Baja',remove:'Retiro',open:'Apertura',close:'Cierre'};
+ const rows=S.audit.slice().reverse().map(e=>{
+  const [entity,operation]=e.action.split('.');
+  const [title,note]=actions[e.action]??[subject[entity]&&verb[operation]?`${subject[entity]} · ${verb[operation]}`:e.action];
+  return [`<b>${esc(title)}</b>${note?`<small class="panel-note">${note}</small>`:''}`,date(e.date),esc(by(S.users,e.actor)?.name||e.actor),esc(by(S.sites,e.site)?.name||'Consola')]
+ });
+ return panel('Actividad local de la demo',table(['Cambio','Fecha','Responsable','Sede'],rows))
+}
 function eligiblePOS(){let a=site();return M.variants(S).filter(v=>v.active&&v.product.active&&M.offer(S,v.sku,a.company,'pos')?.published)}
-function posSale(){let a=site(),c=M.openCash(S,a.id),vs=eligiblePOS().filter(v=>(v.product.name+' '+v.sku+' '+v.name).toLowerCase().includes(filter.toLowerCase()));let total=cart.reduce((n,i)=>{try{return n+M.amount(i.qty,M.price(S,i.sku,a.company,'pos'))}catch{return n}},0);return `<div class="stepper"><div class="on">1 · Preparar pedido</div><div class="${quotation?'on':''}">2 · Revisar cotización</div><div class="${quotation?'on':''}">3 · Confirmar y reservar</div></div>`+(!c?warn('Caja cerrada. Puedes preparar y cotizar, pero debes abrir caja antes de confirmar. '+link('Abrir caja','nav','posCash')):'')+`<div class="posgrid">${panel('Catálogo de la sede',`<input id="filter" aria-label="Buscar SKU" placeholder="Buscar producto o SKU" value="${esc(filter)}" style="width:100%;margin-bottom:14px"><div class="grid">${vs.map(v=>{let b=M.balance(S,{owner:a.owner,loc:a.loc,sku:v.sku}),o=M.offer(S,v.sku,a.company,'pos'),ps=M.currentPrices(o),eligible=v.product.type==='sellable'&&!S.boms.some(b=>b.sku===v.sku);return `<div class="producttile"><div class="row"><span class="productglyph">${icon('catalog')}</span>${tag(fmt(b.available)+' disp.',b.available?'':'warn')}</div><h3>${esc(v.product.name)}</h3><small>${esc(v.name)} · ${esc(v.sku)}</small><div class="price">${ps.length===1?money(ps[0].amount):'Sin precio'}</div>${eligible?'':tag('No apto para stock','warn')}${btn('+ Agregar','cart.add',v.sku,'small',!!quotation)}</div>`}).join('')||empty('Sin resultados','Busca por otro nombre o SKU.')}</div>`)}${panel(draftId?'Pedido '+esc(draftId):'Pedido nuevo',cart.length?`<div>${cart.map(i=>`<div class="cartline"><div><b>${esc(M.variant(S,i.sku).product.name)}</b><br><small>${esc(i.sku)}</small></div><input type="number" min="0.000001" step="any" aria-label="Cantidad ${esc(i.sku)}" data-cartqty="${esc(i.sku)}" value="${i.qty}" ${quotation?'readonly':''}><span data-lineprice="${esc(i.sku)}">${(()=>{try{return money(M.amount(i.qty,M.price(S,i.sku,a.company,'pos')))}catch{return '—'}})()}</span>${btn('×','cart.remove',i.sku,'small',!!quotation)}</div>`).join('')}</div><div class="row item"><h3>Total ${quotation?'cotizado':'estimado'}</h3><div class="price" id="cartTotal">${money(quotation?quotation.total:total)}</div></div>${quotation?`<div class="notice info">Cotización revisada. Confirmar vuelve a comprobar precio y stock; reserva las líneas juntas.</div><div class="actions">${btn('Confirmar y reservar','pos.confirm','','primary',!c)}${btn('Editar pedido','quote.edit')}</div>`:`<div class="actions">${btn('Guardar borrador','pos.save')}${btn('Cotizar','pos.quote','','primary')}</div>`}`:empty('Tu pedido está vacío','Agrega productos desde el catálogo.'))}</div>`}
+function posSale(){let a=site(),c=M.openCash(S,a.id),vs=eligiblePOS().filter(v=>searchText(v.product.name+' '+v.sku+' '+v.name).includes(searchText(filter)));let total=cart.reduce((n,i)=>{try{return n+M.amount(i.qty,M.price(S,i.sku,a.company,'pos'))}catch{return n}},0);return `<div class="stepper"><div class="on">1 · Preparar pedido</div><div class="${quotation?'on':''}">2 · Revisar cotización</div><div class="${quotation?'on':''}">3 · Confirmar y reservar</div></div>`+(!c?warn('Caja cerrada. Puedes preparar y cotizar, pero debes abrir caja antes de confirmar. '+link('Abrir caja','nav','posCash')):'')+`<div class="posgrid">${panel('Catálogo de la sede',`<input id="filter" aria-label="Buscar SKU" placeholder="Buscar producto o SKU" value="${esc(filter)}" style="width:100%;margin-bottom:14px"><div class="grid">${vs.map(v=>{let b=M.balance(S,{owner:a.owner,loc:a.loc,sku:v.sku}),o=M.offer(S,v.sku,a.company,'pos'),ps=M.currentPrices(o),eligible=v.product.type==='sellable'&&!S.boms.some(b=>b.sku===v.sku);return `<div class="producttile"><div class="row"><span class="productglyph">${icon('catalog')}</span>${tag(fmt(b.available)+' disp.',b.available?'':'warn')}</div><h3>${esc(v.product.name)}</h3><small>${esc(v.name)} · ${esc(v.sku)}</small><div class="price">${ps.length===1?money(ps[0].amount):'Sin precio'}</div>${eligible?'':tag('No apto para stock','warn')}${btn('+ Agregar','cart.add',v.sku,'small',!!quotation)}</div>`}).join('')||empty('Sin resultados','Busca por otro nombre o SKU.')}</div>`)}${panel(draftId?'Pedido '+esc(draftId):'Pedido nuevo',cart.length?`<div>${cart.map(i=>`<div class="cartline"><div><b>${esc(M.variant(S,i.sku).product.name)}</b><br><small>${esc(i.sku)}</small></div><input type="number" min="0.000001" step="any" aria-label="Cantidad ${esc(i.sku)}" data-cartqty="${esc(i.sku)}" value="${i.qty}" ${quotation?'readonly':''}><span data-lineprice="${esc(i.sku)}">${(()=>{try{return money(M.amount(i.qty,M.price(S,i.sku,a.company,'pos')))}catch{return '—'}})()}</span>${btn('×','cart.remove',i.sku,'small',!!quotation)}</div>`).join('')}</div><div class="row item"><h3>Total ${quotation?'cotizado':'estimado'}</h3><div class="price" id="cartTotal">${money(quotation?quotation.total:total)}</div></div>${quotation?`<div class="notice info">Cotización revisada. Confirmar vuelve a comprobar precio y stock; reserva las líneas juntas.</div><div class="actions">${btn('Confirmar y reservar','pos.confirm','','primary',!c)}${btn('Editar pedido','quote.edit')}</div>`:`<div class="actions">${btn('Guardar borrador','pos.save')}${btn('Cotizar','pos.quote','','primary')}</div>`}`:empty('Tu pedido está vacío','Agrega productos desde el catálogo.'))}</div>`}
 function posOrderRows(xs){return table(['Pedido','Estado','Total','Saldo','Acciones'],xs.map(o=>[esc(o.id),status(o),money(o.total),o.status==='draft'?'—':money(balance(o)),btn(o.status==='draft'?'Retomar':'Ver pedido','posOrder',o.id,'small')]))}
 function posOrders(){let a=site(),xs=S.orders.filter(o=>o.site===a.id);return panel('Borradores',posOrderRows(xs.filter(o=>o.status==='draft')),btn('+ Nueva venta','newSale','','primary'))+panel('Confirmados',posOrderRows(xs.filter(o=>o.status==='confirmed').slice().reverse()))}
 function posCash(){let a=site(),c=M.openCash(S,a.id);return grid(metric('Estado de caja',c?'Abierta':'Cerrada','Sede '+a.name,'posCash')+metric('Fondo',money(c?.opening),'Declarado al abrir','adminCash')+metric('Abonos del turno',money(c?.income),'Efectivo ficticio','orders'))+panel(c?'Cierre de caja':'Apertura de caja',c?`<div class="row"><div><small>Efectivo esperado</small><div class="metric">${money(c.opening+c.income)}</div></div>${btn('Declarar cierre','posCash.close','','primary')}</div>`:`<p>Declara el fondo de inicio de turno.</p>${btn('Abrir caja','posCash.open','','primary')}`)+panel('Historial de la sede',table(['Sesión','Fondo','Abonos','Esperado','Declarado','Diferencia'],S.posCash.filter(c=>c.site===a.id).slice().reverse().map(c=>[esc(c.id)+'<br><small>'+date(c.start)+'</small>',money(c.opening),money(c.income),money(c.opening+c.income),money(c.closing),money(c.difference)])))}
-const views={home:dashboard,catalog,customers,orders,inventory,manufacturing,adminCash,companies:companySettings,identity,audit,sale:posSale,posOrders,posCash};const desc={home:'Visibilidad y acciones según tu contexto de trabajo.',catalog:'Productos compartidos, variantes y ofertas independientes.',customers:'Directorio global de clientes.',orders:'Preparación comercial sin afectar existencias ni caja.',inventory:'Control físico, reservas y movimientos por origen.',manufacturing:'Plantillas versionadas, rutas y cálculo teórico de materiales.',adminCash:'Aperturas y cierres declarativos por empresa.',companies:'Estructura organizativa y origen del stock.',identity:'Acceso efectivo y asignaciones independientes por sede.',audit:'Trazabilidad de cambios de la simulación.',sale:'Prepara, cotiza y confirma una venta de stock.',posOrders:'Retoma pedidos y gestiona pagos y entregas de esta sede.',posCash:'Control del efectivo de tu sede.'};
+const views={home:dashboard,catalog,customers,orders,inventory,manufacturing,adminCash,companies:companySettings,identity,audit,sale:posSale,posOrders,posCash};const desc={home:'Visibilidad y acciones según tu contexto de trabajo.',catalog:'Productos compartidos, variantes y ofertas independientes.',customers:'Directorio global de clientes.',orders:'Preparación comercial sin afectar existencias ni caja.',inventory:'Control físico, reservas y movimientos por origen.',manufacturing:'Configura rutas y calcula materiales. La demo no ejecuta órdenes ni mueve inventario.',adminCash:'Aperturas y cierres declarativos por empresa.',companies:'Estructura organizativa y origen del stock.',identity:'Acceso efectivo y asignaciones independientes por sede.',audit:'Trazabilidad de cambios de la simulación.',sale:'Prepara, cotiza y confirma una venta de stock.',posOrders:'Retoma pedidos y gestiona pagos y entregas de esta sede.',posCash:'Control del efectivo de tu sede.'};
  function render(){
   if(!session){renderLogin();return}
   let a;
@@ -196,7 +341,7 @@ const views={home:dashboard,catalog,customers,orders,inventory,manufacturing,adm
   const scope=a.site?`<span class="scope">${M.openCash(S,a.site.id)?'Caja abierta':'Caja cerrada'}</span>`:!a.owner?'<span class="scope">Solo lectura</span>':['inventory','catalog','manufacturing'].includes(page)?'<span class="scope">Recurso compartido</span>':'';
   root.innerHTML=`<div class="app">
    <aside class="sidebar ${menuOpen?'show':''}" aria-label="Menú principal">
-    <div class="brand"><span class="mark">N</span><div><div class="word">NEXUS</div><div class="subbrand">${a.site?'PUNTO DE VENTA':'CONSOLA ADMINISTRATIVA'}</div></div>${menuOpen?'<button type="button" class="mobile small" data-action="menu" aria-label="Cerrar menú">×</button>':''}</div>
+    <div class="brand"><span class="mark" aria-hidden="true">PW</span><div><div class="word">PerfectWork</div><div class="subbrand">Supercupos</div></div>${menuOpen?'<button type="button" class="mobile small" data-action="menu" aria-label="Cerrar menú">×</button>':''}</div>
     <nav id="workspace-nav" aria-label="Módulos de tu perfil">${nav}</nav>
     <div class="sidebarfoot"><b>${esc(persona)}</b><div class="muted">${a.site?esc(a.site.name):'Consola administrativa'}</div><div class="actions session-actions">${btn('Salir del perfil','logout','','small')}</div></div>
    </aside>
@@ -208,15 +353,16 @@ const views={home:dashboard,catalog,customers,orders,inventory,manufacturing,adm
      <div class="left"><div class="usertext right"><b>${esc(displayName(a.u))}</b><div class="muted">${esc(persona)}</div></div>${btn('Cambiar perfil','login','','small')}</div>
     </header>
     <div class="work">
-     <div class="demo-strip"><span><b>Demo</b> · Datos ficticios</span><div class="actions">${btn('Guía rápida','help','','small')}${a.owner?btn('Reiniciar demo','reset','','small'):''}</div></div>
-     <div class="pagehead"><div><div class="eyebrow">${a.site?'Punto de venta / '+esc(cname(a.site.company)):a.owner?(context==='*'?'Administración global':esc(cname(context))):'Consola de consulta'}</div><h1>${labels[page]}</h1><p class="muted">${subtitle}</p></div>${scope}</div>
+     <div class="demo-strip"><span>Demo · Datos ficticios</span><div class="actions"><button type="button" class="small" data-notes>Ocultar descripciones</button>${btn('Guía rápida','help','','small')}${a.owner?btn('Reiniciar demo','reset','','small'):''}</div></div>
+     <div class="pagehead"><div><div class="eyebrow">${a.site?'Punto de venta / '+esc(cname(a.site.company)):a.owner?(context==='*'?'Administración global':esc(cname(context))):'Consola de consulta'}</div><h1>${labels[page]}</h1><p class="muted panel-note">${subtitle}</p></div>${scope}</div>
      ${notice?`<div role="status" class="notice ${notice.error?'error':'info'}">${esc(notice.text)} <button type="button" data-action="dismiss" class="small" aria-label="Cerrar aviso">×</button></div>`:''}
-     ${views[page]()}<footer class="foot">NEXUS · PerfectWork / Supercupos · Los cambios de la demo se guardan en este navegador.</footer>
+     ${views[page]()}<footer class="foot">PerfectWork · Supercupos · Cambios guardados en este navegador.</footer>
     </div>
-   </main></div>`
+   </main></div>`;
+  displayNotes()
  }
 function linesEditor(items=[]){return `<div id="lines" class="stack">${(items.length?items:[{sku:M.variants(S)[0].sku,qty:1}]).map(i=>lineEditor(i)).join('')}</div><div style="margin-top:10px">${btn('+ Línea','modal.line')}</div>`}
-function lineEditor(i={sku:M.variants(S)[0].sku,qty:1}){return `<div class="inset lineEdit"><div class="row">${sel('SKU','lineSku',vopts(),i.sku)}${field('Cantidad','lineQty',i.qty,'number',true,'min="0.000001" step="any"')}${btn('Quitar','modal.remove','','small danger')}</div></div>`}
+function lineEditor(i={sku:M.variants(S)[0].sku,qty:1}){return `<div class="inset lineEdit"><div class="row">${recordPicker('SKU','lineSku',vopts(),i.sku)}${field('Cantidad','lineQty',i.qty,'number',true,'min="0.000001" step="any"')}${btn('Quitar','modal.remove','','small danger')}</div></div>`}
 function readLines(){return [...dialog.querySelectorAll('.lineEdit')].map(e=>({sku:e.querySelector('[name=lineSku]').value,qty:e.querySelector('[name=lineQty]').value}))}
 function saveDraft(){let items=cart.map(i=>({...i}));if(draftId){let old=by(S.orders,draftId);commit('draft.edit',{id:draftId,items,expected:old.items},'Borrador actualizado.')}else draftId=commit('draft.create',{items},'Borrador guardado. No se ha reservado inventario.');}
  function profileName(a){
@@ -299,7 +445,7 @@ function saveDraft(){let items=cart.map(i=>({...i}));if(draftId){let old=by(S.or
    <a href="/pos" ${entryMode==='pos'?'aria-current="page"':''}>Punto de venta</a>
    ${entryMode==='all'?'':'<a href="/app">Todos los perfiles</a>'}</nav>`:'';
   root.innerHTML=`<main class="login-shell"><section class="login-panel" aria-labelledby="login-title">
-   <div class="login-brand"><span class="mark">N</span><div><strong>NEXUS</strong><small>PerfectWork · Supercupos</small></div><span class="scope">Demo</span></div>
+   <div class="login-brand"><span class="mark" aria-hidden="true">PW</span><div><strong>PerfectWork</strong><small>Supercupos</small></div><span class="scope">Demo</span></div>
    <div class="eyebrow">${entryMode==='pos'?'Punto de venta':entryMode==='console'?'Consola administrativa':'Entorno de demostración'}</div>
    <h1 id="login-title">Elige tu perfil de demo</h1>
    <p class="muted">Selecciona un perfil para completar la cuenta y el espacio. Puedes ingresar sin contraseña.</p>
@@ -323,13 +469,17 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
   const width=Math.max(1,groups.length)*column;
   const height=64+Math.max(1,...groups.map(group=>group.keys.length))*row;
   const markup=groups.map((group,index)=>`<section class="stage-column">
-   <h4>Etapa ${index+1} · ${esc(group.name)}</h4>
+   <h4 title="${esc(group.name)}">Etapa ${index+1} · ${esc(group.name)}</h4>
    ${group.keys.map((key,i)=>{
     const step=byKey.get(key),active=enabled&&(overrides[key]??step.enabled);
     const number=stageNumber(index,i,group.keys.length),caption=`${number} · ${step.name}`;
     points.set(key,{x:index*column+10,y:70+i*row});
     return `<div class="stage-branch ${active?'':'stage-off'}"><span title="${esc(caption)}"><b>${esc(number)}</b> · ${esc(step.name)}</span>${editable?`<label class="stage-switch"><input type="checkbox" role="switch" data-override="${esc(key)}" aria-label="${esc(caption)}" ${(overrides[key]??step.enabled)?'checked':''} ${enabled?'':'disabled'}><span></span></label>`:''}</div>`
-   }).join('')}</section>`).join('');
+   }).join('')}
+   ${editable&&group.keys.length>1?`<div class="stage-bulk" data-group="${index}">
+    <button type="button" class="small" data-all="on" aria-label="Activar todas en etapa ${index+1}" ${enabled?'':'disabled'}>Todas</button>
+    <button type="button" class="small" data-all="off" aria-label="Omitir todas en etapa ${index+1}" ${enabled?'':'disabled'}>Ninguna</button>
+   </div>`:''}</section>`).join('');
   const links=M.stageLinks(version,overrides,enabled).map(([from,to])=>{
    const a=points.get(from),b=points.get(to),x=a.x+cardWidth,y=a.y;
    const d=from===to?`M${x} ${y-8} C${x+35} ${y-35} ${x+35} ${y+35} ${x} ${y+8}`:`M${x} ${y} C${x+28} ${y}, ${b.x-28} ${b.y}, ${b.x} ${b.y}`;
@@ -454,7 +604,7 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
     preview='Proceso agregado en el borrador. Guarda la revisión para incorporar la plantilla.'
    }
   }
-  modal('Editor visual · '+esc(sk||'Ruta base'),`<p>Selecciona un proceso. En <strong>Etapas de este proceso</strong>, activa solo las variantes que usará esta ruta. Las flechas se actualizan al instante.</p>
+  modal('Editor visual · '+esc(p.name)+' · '+esc(sk||'Ruta base'),`<p class="panel-note">Arrastra los procesos para ordenarlos o usa Antes y Después. Selecciona uno para cambiar sus etapas.</p>
    <div class="cv-toolbar"><button type="button" data-cv="add">＋ Agregar proceso</button><div class="cv-zoom"><button type="button" data-cv="minus" aria-label="Alejar">−</button><span id="cvZoom">100%</span><button type="button" data-cv="plus" aria-label="Acercar">＋</button></div></div>
    <div id="cvMessage" class="muted" role="status">${preview}</div>
    <div class="cv-workspace cv-route"><div class="cv-scroll"><div id="cvSpace"><div id="cvStage"></div></div></div><aside class="cv-inspector" id="cvInspector"></aside></div>
@@ -474,15 +624,27 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
   function paint(){
    const w=Math.max(240,left(nodes.length-1)+215),h=132;
    space.style.width=w*zoom+'px';space.style.height=h*zoom+'px';stage.style.cssText=`width:${w}px;height:${h}px;transform:scale(${zoom})`;
-   stage.innerHTML=`<svg class="cv-lines" width="${w}" height="${h}" aria-hidden="true"><defs><marker id="cvArrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#73988a"/></marker></defs>${nodes.slice(1).map((_,i)=>`<path d="M${left(i)+176} 64 H${left(i+1)}" fill="none" stroke="#73988a" stroke-width="2" marker-end="url(#cvArrow)"/>`).join('')}</svg>`
+   stage.innerHTML=`<svg class="cv-lines" width="${w}" height="${h}" aria-hidden="true"><defs><marker id="cvArrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#647080"/></marker></defs>${nodes.slice(1).map((_,i)=>`<path d="M${left(i)+176} 64 H${left(i+1)}" fill="none" stroke="#647080" stroke-width="2" marker-end="url(#cvArrow)"/>`).join('')}</svg>`
     +nodes.map((n,i)=>`<button type="button" class="cv-node ${selected===n.template?'selected':''} ${n.enabled?'':'off'}" data-node="${esc(n.template)}" aria-pressed="${selected===n.template}" style="left:${left(i)}px;top:24px"><small>PROCESO ${i+1} · v${n.version}</small><strong>${esc(label(n))}</strong><span class="cv-state">${n.enabled?'Activo':'Omitido'}</span></button>`).join('');
    dialog.querySelector('#cvZoom').textContent=Math.round(zoom*100)+'%';
+   const index=nodes.indexOf(process()),viewport=space.parentElement;
+   if(index>=0&&!drag){
+    const start=(left(index)-10)*zoom,end=(left(index)+186)*zoom;
+    if(start<viewport.scrollLeft)viewport.scrollLeft=start;
+    else if(end>viewport.scrollLeft+viewport.clientWidth)viewport.scrollLeft=end-viewport.clientWidth
+   }
   }
   function paintStages(){
    const node=process();
    if(!node){stages.innerHTML='';return}
-   const scroll=stages.querySelector('.stage-scroll'),x=scroll?.scrollLeft??0,y=scroll?.scrollTop??0;
-   stages.innerHTML=`<h3>Etapas de este proceso · ${esc(label(node))}</h3><div class="stage-scroll" tabindex="0" aria-label="Variantes y conexiones del proceso">${stageGraph(getV(node),{overrides:node.overrides,enabled:node.enabled,editable:true})}</div>`;
+   const scroll=stages.dataset.process===node.template?stages.querySelector('.stage-scroll'):null;
+   stages.dataset.process=node.template;
+   const x=scroll?.scrollLeft??0,y=scroll?.scrollTop??0;
+   const version=getV(node);
+   const count=version.steps.filter(s=>node.enabled&&(node.overrides[s.key]??s.enabled)).length;
+   stages.innerHTML=`<div class="row"><h3>Etapas de este proceso · ${esc(label(node))}</h3><span class="badge" role="status">${count} de ${version.steps.length} activas</span></div>
+    <small class="panel-note">${node.enabled?'Apaga las variantes que no uses. Si omites una etapa, la ruta se reconecta sola.':'Activa el proceso para editar sus etapas.'}</small>
+    <div class="stage-scroll" tabindex="0" aria-label="Variantes y conexiones del proceso">${stageGraph(version,{overrides:node.overrides,enabled:node.enabled,editable:true})}</div>`;
    stages.querySelector('.stage-scroll').scrollTo(x,y)
   }
   function redraw(){
@@ -556,6 +718,14 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
   inspector.addEventListener('change',event=>{
    const node=process(),target=event.target;
    if(target.dataset.cvField==='enabled'){node.enabled=target.checked;paint();paintStages();return}
+  },{signal});
+  stages.addEventListener('click',event=>{
+   const button=event.target.closest('[data-all]');
+   if(!button)return;
+   const index=button.closest('[data-group]').dataset.group,node=process();
+   for(const key of stageGroups(getV(node))[index].keys)node.overrides[key]=button.dataset.all==='on';
+   paintStages();
+   stages.querySelector(`[data-group="${index}"] [data-all="${button.dataset.all}"]`).focus({preventScroll:true})
   },{signal});
   stages.addEventListener('change',event=>{
    const key=event.target.dataset.override;
@@ -670,7 +840,7 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
    :['Abre una de las consultas de tu inicio.','Usa Cambiar perfil para elegir otra cuenta de demostración.'];
   modal('Guía rápida · '+esc(profileName(a)),`<ol class="quick-guide">${steps.map(step=>`<li>${step}</li>`).join('')}</ol>`,()=>{},'Entendido');return
  }
- case 'reset':if(!owner())return;modal('Reiniciar demo','<p>Se perderán los cambios locales y se recuperarán los datos iniciales.</p>',()=>{S=M.initial();try{localStorage.removeItem('nexus-demo-v2')}catch{}startSession('u0',null)},'Reiniciar');return;
+ case 'reset':if(!owner())return;modal('Reiniciar demo','<p>Se perderán los cambios locales y se recuperarán los datos iniciales.</p>',()=>{S=M.initial();try{localStorage.removeItem('perfectwork-demo-v2')}catch{}startSession('u0',null)},'Reiniciar');return;
 case 'product':showProduct(id);return;case 'backCatalog':detail=null;sku=null;break;case 'tab':tab=id;break;case 'inventory.sku':stockScope.sku=id;go('inventory');return;case 'fabricate':fabrication.product=p.id;fabrication.sku=id;fabrication.routeVersion='';fabrication.bomVersion='';go('manufacturing');return;
 case 'definitions':modal('Definiciones del catálogo',`<p>Las categorías se asocian a productos. Los atributos son definiciones globales, no generan variantes.</p>${['categories','attributes'].map(k=>`<h3 style="margin-top:16px">${k==='categories'?'Categorías':'Atributos'}</h3>${table(['Nombre','Estado','Acciones'],S[k].map(x=>[esc(x.name),tag(x.active?'Activo':'Inactivo','neutral'),x.active?btn('Editar','definition.edit',k+'|'+x.id,'small')+' '+btn('Dar de baja','definition.disable',k+'|'+x.id,'small danger'):'—']))}${btn('+ Nueva definición','definition.add',k,'small')}`).join('')}`,()=>{},'Cerrar');return;
 case 'definition.add':edit('Nueva definición',field('Nombre','name'),'definition.add',d=>({...d,kind:id}));return;
@@ -687,7 +857,7 @@ case 'price.history':priceHistory(id);return;case 'publication':{let [company,ch
 case 'customer.add':edit('Nuevo cliente',field('Nombre','name'),'customer.add');return;
 case 'customer.edit':edit('Editar cliente',field('Nombre','name',by(S.customers,id).name),'customer.edit',d=>({...d,id}));return;
 case 'customer.disable':confirm('Dar de baja cliente','Se excluye de nuevas selecciones; sus pedidos históricos conservan el vínculo.','customer.disable',{id});return;
-case 'adminDraft':modal('Nuevo borrador',form(sel('Empresa','company',opts(companies()),companies()[0].id)+sel('Canal','channel',[['web','Web'],['pos','POS']],'web')+sel('Cliente (opcional)','customer',[['','Sin cliente'],...opts(S.customers.filter(c=>c.active))],''))+`<h3>Líneas del pedido</h3>${linesEditor()}`,d=>commit('draft.create',{...d,channel:d.channel==='web'?channel(d.company):'pos',items:readLines()},'Borrador creado sin reservas ni cobros.'),'Guardar borrador');return;
+case 'adminDraft':modal('Nuevo borrador',form(sel('Empresa','company',opts(companies()),companies()[0].id)+sel('Canal','channel',[['web','Web'],['pos','POS']],'web')+recordPicker('Cliente (opcional)','customer',[['','Sin cliente'],...opts(S.customers.filter(c=>c.active))],''))+`<h3>Líneas del pedido</h3>${linesEditor()}`,d=>commit('draft.create',{...d,channel:d.channel==='web'?channel(d.company):'pos',items:readLines()},'Borrador creado sin reservas ni cobros.'),'Guardar borrador');return;
 case 'adminOrder':{let o=by(S.orders,id);modal('Editar '+esc(id),`<p>${esc(cname(o.company))} · ${channelName(o.channel)} · ${esc(by(S.customers,o.customer)?.name||'Sin cliente')}</p>${linesEditor(o.items)}`,()=>commit('draft.edit',{id,items:readLines()}),'Guardar líneas');return}
 case 'movement':edit('Registrar movimiento',sel('Tipo','kind',[['receipt','Recepción'],['out','Salida'],['adjust','Ajuste con signo']],'receipt')+field('Cantidad','qty','1','number',true,'step="any"')+area('Motivo','reason'),'stock.move',d=>({...scopeKeys(),...d}),'Movimiento registrado en Kardex.');return;
 case 'reserve':edit('Crear reserva manual',field('Cantidad','qty','1','number',true,'min="0.000001" step="any"')+field('Referencia única','ref'),'stock.reserve',d=>({...scopeKeys(),...d}),'Reserva activa. Disponible actualizado.');return;
@@ -728,7 +898,7 @@ case 'posOrder':orderModal(id);return;
 }render()}
 function guarded(a,id){try{handle(a,id)}catch(e){notice={error:true,text:e.message||String(e)};render()}}
 root.addEventListener('click',e=>{let b=e.target.closest('button[data-action]');if(!b||b.disabled)return;guarded(b.dataset.action,b.dataset.id)});
- root.addEventListener('change',e=>{let t=e.target;try{if(t.id==='context'){context=t.value;notice=null;render()}else if(t.id==='sku'){sku=t.value;render()}else if(t.name==='stockOwner'||t.name==='stockLoc'||t.name==='stockSku'){stockScope[({stockOwner:'owner',stockLoc:'loc',stockSku:'sku'})[t.name]]=t.value;render()}else if(t.dataset.cartqty){let i=cart.find(i=>i.sku===t.dataset.cartqty);i.qty=M.num(t.value,6,true);let a=site();let subtotal=x=>{try{return M.amount(x.qty,M.price(S,x.sku,a.company,'pos'))}catch{return null}};let line=[...root.querySelectorAll('[data-lineprice]')].find(x=>x.dataset.lineprice===i.sku);line.textContent=money(subtotal(i));$('#cartTotal').textContent=money(cart.reduce((n,x)=>n+(subtotal(x)||0),0))}}catch(e){notice={error:true,text:e.message};render()}});
+ root.addEventListener('change',e=>{let t=e.target;try{if(t.id==='context'){context=t.value;notice=null;render()}else if(t.name==='stockOwner'||t.name==='stockLoc'){stockScope[({stockOwner:'owner',stockLoc:'loc'})[t.name]]=t.value;render()}else if(t.dataset.cartqty){let i=cart.find(i=>i.sku===t.dataset.cartqty);i.qty=M.num(t.value,6,true);let a=site();let subtotal=x=>{try{return M.amount(x.qty,M.price(S,x.sku,a.company,'pos'))}catch{return null}};let line=[...root.querySelectorAll('[data-lineprice]')].find(x=>x.dataset.lineprice===i.sku);line.textContent=money(subtotal(i));$('#cartTotal').textContent=money(cart.reduce((n,x)=>n+(subtotal(x)||0),0))}}catch(e){notice={error:true,text:e.message};render()}});
  root.addEventListener('input',e=>{let t=e.target;if(t.id==='filter'){filter=t.value;let pos=t.selectionStart;render();let f=$('#filter');f.focus();f.setSelectionRange(pos,pos)}else if(t.name==='bomQty'){const {bomSku}=fabricationScope(),b=S.boms.find(b=>b.sku===bomSku),v=b?.versions.find(v=>String(v.n)===fabrication.bomVersion)||b?.versions.at(-1);if(v&&Number(t.value)>0)$('#bomResult').innerHTML=bomResult(v,Number(t.value));else if($('#bomResult'))$('#bomResult').innerHTML='<p class="muted">Introduce una cantidad positiva.</p>'}});
  dialog.addEventListener('click',e=>{
   const button=e.target.closest('button');
@@ -742,19 +912,7 @@ root.addEventListener('click',e=>{let b=e.target.closest('button[data-action]');
     component.parentElement.querySelector('[name=componentSku]').value=id;
     const summary=component.querySelector('summary');
     summary.textContent=vname(id)+' · '+id;
-    const previous=component.querySelector('[aria-pressed=true]');
-    if(previous&&previous!==button){
-     previous.closest('tr').classList.remove('selected-row');
-     previous.setAttribute('aria-pressed','false');
-     previous.setAttribute('aria-label',previous.getAttribute('aria-label').replace('Seleccionado:','Seleccionar'));
-     previous.textContent='Seleccionar'
-    }
-    button.closest('tr').classList.add('selected-row');
-    button.setAttribute('aria-pressed','true');
-    button.setAttribute('aria-label',button.getAttribute('aria-label').replace(/^Seleccionar /,'Seleccionado: '));
-    button.textContent='Seleccionado';
-    component.open=false;
-    summary.focus()
+    finishChoice(component,button)
    }else if(versions){
     const row=versions.closest('.routeEdit'),template=by(S.templates,row.dataset.template),version=template.versions.find(v=>v.n===Number(id));
     const next=M.withProcessVersion({overrides:routeOverrides(row)},version);

@@ -40,7 +40,7 @@ RUN python build.py
 
 FROM nginxinc/nginx-unprivileged:1.31.7-alpine AS canvas
 COPY canvas/nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=canvas-build /canvas/NEXUS_Demo.html /usr/share/nginx/html/index.html
+COPY --from=canvas-build /canvas/PerfectWork_Demo.html /usr/share/nginx/html/index.html
 EXPOSE 5173 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
   CMD wget -q -O /dev/null http://127.0.0.1:5173/healthz || exit 1
