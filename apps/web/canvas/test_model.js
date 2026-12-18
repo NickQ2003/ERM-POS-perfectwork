@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict'), M=require('./model');let S=M.initial(),passed=0,failed=0;const O={user:'u0'},P={user:'u1',site:'s1'},Q={user:'u2',site:'s2'},L={user:'u3'},I={user:'u4'};const K={owner:'t1',loc:'l1',sku:'DEMO-TAR-001'},K2={...K,loc:'l2'};let pid,other,manual,product,sku;const run=(n,f)=>{try{f();console.log('PASS '+n);passed++}catch(e){console.log('FAIL '+n+': '+e.message);failed++}};const doIt=(a,x,d)=>{let r=M.apply(S,a,x,d);S=r.state;return r.result};const deny=(a,x,d,pattern)=>{let before=JSON.stringify(S);assert.throws(()=>M.apply(S,a,x,d),pattern);assert.equal(JSON.stringify(S),before)};
-run('Propietario tiene módulos administrativos y producción',()=>assert.equal(M.visible(S,O).length,11));
+run('Propietario tiene módulos administrativos y configuración del taller',()=>assert(M.visible(S,O).includes('settings')&&M.visible(S,O).length===12));
 run('Cajero ve solo módulos POS',()=>assert.deepEqual(M.visible(S,P),['home','sale','posOrders','posCash']));
 run('Lector de caja restringido a PerfectWork',()=>{assert.deepEqual(M.visible(S,L),['home','adminCash']);assert(M.permit(M.actor(S,L),'cash:read','pw'));assert(!M.permit(M.actor(S,L),'cash:read','sc'))});
 run('Lector identidad sin escritura',()=>{assert.deepEqual(M.visible(S,I),['home','identity']);deny(I,'user.add',{name:'x'},/propietario/)});

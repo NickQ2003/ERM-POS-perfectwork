@@ -117,6 +117,11 @@ function guideItems(host){
    ['Finaliza la operación',`Pulsa «${submit}» cuando termines. Si hay un error, revisa el aviso del formulario.`,'[type=submit]']
   ]
  }
+ if(page==='settings')return [
+  ['Producto y tamaño','Busca una variante. Define el tamaño base del producto o un tamaño propio para ese SKU.','[data-record="setupSku"]'],
+  ['Equipos del taller','Registra el formato máximo de la prensa, sus márgenes, la separación y la merma. Las máquinas auxiliares no calculan papel.','[data-equipment]'],
+  ['Etapas y plancha','Asigna equipos a las etapas activas y elige el papel. Comprueba la distribución antes de iniciar un lote.','[data-stations]']
+ ];
  if(page==='workshop')return [
   ['Localiza el cupo','Busca por referencia, lote o variante. Abre el lote para consultar la plancha, las etapas y los responsables.','.work .panel'],
   ['Control de producción','Planificación descuenta insumos al iniciar. El operario resuelve casos y valida todos los controles. La última aprobación recibe el producto terminado.','.work .panel-content']
@@ -421,7 +426,7 @@ function variantTools(p,v){
   <small>${v.image?'Imagen propia':img?'Imagen general':'Sin imagen'}</small>
   ${editable?btn(v.image?'Cambiar imagen':'Imagen de variante','variant.image',p.id,'small')+
    (v.image?btn('Usar general','variant.clear',p.id,'small'):'')+
-   (p.type!=='raw_material'?btn(v.layout?'Editar plancha':'Configurar plancha','variant.layout',v.sku,'small'):''):''}
+   (p.type!=='raw_material'?btn('Tamaño y máquinas','setup.open',v.sku,'small')+btn(v.layout?'Editar plancha':'Configurar plancha','variant.layout',v.sku,'small'):''):''}
  </div>`
 }
 function productData(p){
@@ -464,8 +469,7 @@ function variantDetails(p,v,offers,balances,route,routeName,recipe){
   ${panel('Receta BOM',`<small class="panel-note">Qué materiales necesita una unidad</small><b>${recipe?'Versión '+recipe.n:'Sin receta'}</b>
    <p>${recipe?recipe.components.map(c=>`${fmt(c.qty)} ${esc(c.unit)} · ${esc(vname(c.sku))}`).join('<br>'):'No hay insumos definidos.'}</p>
    ${editable?btn('Configurar materiales','materials',sku):''}`)}
- </section>`+(p.type==='raw_material'?'':panel('Plancha',v.layout?plate(M.impose(v.layout,1),[v.sku])+`<p>${esc(vname(v.layout.material))} · ${fmt(v.layout.pieces)} piezas por unidad</p>`:'Configura el papel y la distribución para calcular pliegos por tiraje. La receta cubre los demás insumos.',
- editable?btn('Configurar plancha','variant.layout',sku)+(v.layout?btn('Quitar plancha','layout.clear',sku):'')+(route.record&&(v.layout||recipe)?btn('Nueva producción','job.new',sku,'primary'):''):''))
+ </section>`+(p.type==='raw_material'?'':sheetPanel(M.variant(S,v.sku),editable,route.record&&(v.layout||recipe)))
 }
 function catalog(){if(!detail){let ps=S.products.filter(p=>searchText(p.name+' '+p.variants.map(v=>v.sku+' '+v.name).join(' ')).includes(searchText(filter)));return panel('Productos compartidos',`<div class="row" style="margin-bottom:14px"><input id="filter" placeholder="Buscar producto o SKU" aria-label="Buscar producto o SKU" value="${esc(filter)}"><span class="term-line muted">${ps.length} productos · Buscar por SKU ${terms.button('SKU')}</span></div>`+table(['Producto','Tipo','Variantes','Estado','Acciones'],ps.map(p=>[`<div class="left"><span class="productglyph">${icon('catalog')}</span><div>${link(esc(p.name),'product',p.id)}<br><small>${esc(p.desc)}</small></div></div>`,types[p.type],p.variants.length,tag(p.active?'Activo':'Dado de baja',p.active?'':'neutral'),btn('Abrir ficha','product',p.id,'small')])) ,btn('Definiciones','definitions')+btn('+ Nuevo producto','product.add','','primary'))}
  return productSheet(by(S.products,detail))
@@ -495,6 +499,9 @@ function inventory(){let k=stockScope,b=M.balance(S,k),rs=S.reservations.filter(
   const record=choice.closest('[data-record]');
   if(!record)return;
   const field=record.dataset.record,id=choice.dataset.id;
+  if(field==='setupSku'){
+   setupSku=id;render();root.querySelector('[data-record=setupSku] summary').focus();return
+  }
   if(field==='stockSku'||field==='catalogSku'){
    if(field==='stockSku')stockScope.sku=id;
    else{sku=id;if(['Variantes','Imágenes','Datos'].includes(tab))tab='Oferta comercial'}
@@ -624,7 +631,7 @@ function inventory(){let k=stockScope,b=M.balance(S,k),rs=S.reservations.filter(
     return {id:variant.sku,name:variant.name,search:variant.name+' '+variant.sku,cells:[esc(variant.name),esc(variant.sku),!route.record?'Sin ruta':route.inherited?'Hereda ruta base':'Ruta propia']}
    })]});
   return `<div class="route-bar"><div><small class="term-line">Ruta seleccionada ${terms.button('Ruta')}</small><strong>${esc(p.name)} · ${esc(sk?variants.find(v=>v.sku===sk).name:'Ruta base')}</strong>
-   ${sk?`<small>SKU: ${esc(sk)} ${terms.button('SKU')}</small>`:''}</div>${btn('Editar ruta en canvas','canvas.route','','primary')}</div>`
+   ${sk?`<small>SKU: ${esc(sk)} ${terms.button('SKU')}</small>`:''}</div><div class="actions">${sk&&p.type!=='raw_material'?btn('Tamaño y máquinas','setup.open',sk):''}${btn('Editar ruta en canvas','canvas.route','','primary')}</div></div>`
    +panel('Productos y variantes',`<div class="fab-scope"><div><h3>Productos</h3>${productTable}</div><div><h3>Ruta base y variantes</h3>${scopeTable}</div></div>`)
    +processLibrary(templates,t,relation)
    +panel('Ruta de producto',`<div class="item row"><strong>${esc(p.name)} · ${esc(sk||'Ruta base')}</strong><div>${tag(!r.record?'Sin ruta':r.inherited?'Hereda ruta base':sk?'Ruta propia':'Ruta base','neutral')} ${rev?' · Revisión '+rev.n:''}</div></div>`
@@ -847,6 +854,7 @@ function companySettings(){return panel('Empresas',table(['Empresa','Modelo','Ca
  }
 function audit(){
  const actions={
+  'size.save':['Tamaño de producto actualizado'],'machine.save':['Configuración de máquina guardada'],'stage.assign':['Máquina de etapa actualizada'],
   'variant.image':['Imagen de variante actualizada'],'variant.layout':['Plancha actualizada'],
   'job.start':['Producción iniciada','Se descontaron los insumos del lote.'],
   'job.pass':['Etapa aprobada'],'job.issue':['Caso de producción abierto'],'job.resolve':['Caso de producción resuelto'],
@@ -879,6 +887,10 @@ function posOrderRows(xs){return table(['Pedido','Estado','Total','Saldo','Accio
 function posOrders(){let a=site(),xs=S.orders.filter(o=>o.site===a.id);return panel('Borradores',posOrderRows(xs.filter(o=>o.status==='draft')),btn('+ Nueva venta','newSale','','primary'))+panel('Confirmados',posOrderRows(xs.filter(o=>o.status==='confirmed').slice().reverse()))}
 function posCash(){let a=site(),c=M.openCash(S,a.id);return grid(metric('Estado de caja',c?'Abierta':'Cerrada','Sede '+a.name,'posCash')+metric('Fondo',money(c?.opening),'Declarado al abrir','adminCash')+metric('Abonos del turno',money(c?.income),'Efectivo ficticio','orders'))+panel(c?'Cierre de caja':'Apertura de caja',c?`<div class="row"><div><small>Efectivo esperado</small><div class="metric">${money(c.opening+c.income)}</div></div>${btn('Declarar cierre','posCash.close','','primary')}</div>`:`<p>Declara el fondo de inicio de turno.</p>${btn('Abrir caja','posCash.open','','primary')}`)+panel('Historial de la sede',table(['Sesión','Fondo','Abonos','Esperado','Declarado','Diferencia'],S.posCash.filter(c=>c.site===a.id).slice().reverse().map(c=>[esc(c.id)+'<br><small>'+date(c.start)+'</small>',money(c.opening),money(c.income),money(c.opening+c.income),money(c.closing),money(c.difference)])))}
 const views={workshop,home:dashboard,catalog,customers,orders,inventory,manufacturing,adminCash,companies:companySettings,identity,audit,sale:posSale,posOrders,posCash};const desc={home:'Visibilidad y acciones según tu contexto de trabajo.',catalog:'Productos compartidos, variantes y ofertas independientes.',customers:'Directorio global de clientes.',orders:'Preparación comercial sin afectar existencias ni caja.',inventory:'Control físico, reservas y movimientos por origen.',manufacturing:'Configura las rutas y recetas para el taller.',workshop:'Consulta el avance por cupo y valida cada etapa del lote.',adminCash:'Aperturas y cierres declarativos por empresa.',companies:'Estructura organizativa y origen del stock.',identity:'Acceso efectivo y asignaciones independientes por sede.',audit:'Trazabilidad de cambios de la simulación.',sale:'Prepara, cotiza y confirma una venta de stock.',posOrders:'Retoma pedidos y gestiona pagos y entregas de esta sede.',posCash:'Control del efectivo de tu sede.'};
+ labels.settings='Configuración del taller';
+ icons.settings='M4 6h4m4 0h8M4 18h9m4 0h3M4 12h12m4 0h0M8 4h4v4H8zM13 16h4v4h-4zM16 10h4v4h-4z';
+ views.settings=settings;
+ desc.settings='Define el tamaño del producto, asigna máquinas y comprueba el consumo por variante.';
  function render(){
   terms.close();
   if(!session){renderLogin();return}
@@ -887,7 +899,7 @@ const views={workshop,home:dashboard,catalog,customers,orders,inventory,manufact
   const modules=allowed(),persona=profileName(a),operator=modules.includes('workshop')&&!a.owner;
   if(!modules.includes(page))page='home';
   const posPages=a.profile==='supervisor'?['home','posCash','posOrders','sale']:['home','sale','posOrders','posCash'];
-  const groups=a.site?[['Operación de la sede',posPages]]:[['Espacio de trabajo',['home']],['Ventas y catálogo',['catalog','customers','orders']],['Inventario y fabricación',['inventory','manufacturing','workshop']],['Finanzas',['adminCash']],['Administración',['companies','identity','audit']]];
+  const groups=a.site?[['Operación de la sede',posPages]]:[['Espacio de trabajo',['home']],['Ventas y catálogo',['catalog','customers','orders']],['Inventario y fabricación',['inventory','manufacturing','settings','workshop']],['Finanzas',['adminCash']],['Administración',['companies','identity','audit']]];
   const nav=groups.map(([group,pages])=>{
    const items=pages.filter(key=>modules.includes(key));
    if(!items.length)return '';
@@ -1423,19 +1435,101 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
   }
   f.addEventListener('input',refresh);refresh()
  }
+ let setupSku='SC-MILLAR';
+ const sizeText=s=>s?`${fmt(s.width)} × ${fmt(s.height)} mm · ${fmt(s.pieces)} piezas · sangrado ${fmt(s.bleed)} mm`:'Sin tamaño definido';
+ const machineText=m=>m?`${esc(m.name)} · v${m.revision}`:'Manual';
+ const measureField=(values,label,key)=>field(label,key,values[key]??'','number',true,`min="0" step="${key==='pieces'?1:.01}"`);
+ function sizeFields(s){
+  return form(measureField(s,'Ancho de pieza','width')+measureField(s,'Alto de pieza','height')+measureField(s,'Piezas por unidad vendida','pieces')+measureField(s,'Sangrado por lado','bleed'))
+ }
+ function pressFields(m){
+  return form(measureField(m,'Margen por lado','margin')+measureField(m,'Separación entre sangrados','gap')+measureField(m,'Merma adicional (%)','extra')+check('Permitir giro de 90°','rotate',m.rotate))
+ }
+ function sheetPanel(v,editable,ready){
+  const machine=M.printingMachine(S,v);
+  const preview=v.layout?plate(M.impose(M.layoutFor(S,v),1),[v.sku])+`<p>${esc(vname(v.layout.material))} · ${machineText(machine)}</p>`:'Elige el papel y el tamaño del pliego para calcular el consumo. La receta cubre los demás insumos.';
+  return panel('Plancha',preview,editable?btn(v.layout?'Editar plancha':'Configurar plancha','variant.layout',v.sku)+
+   (v.layout?btn('Quitar plancha','layout.clear',v.sku):'')+(ready?btn('Nueva producción','job.new',v.sku,'primary'):''):'')
+ }
+ function settings(){
+  const variants=M.variants(S).filter(v=>v.active&&v.product.active&&v.product.type!=='raw_material');
+  const v=variants.find(x=>x.sku===setupSku)||variants[0];
+  const machines=panel('Máquinas',`<div data-equipment><small class="panel-note">Los cambios se aplican a los próximos lotes de todas las variantes vinculadas.</small>`+
+   table(['Máquina','Parámetros','Variantes','Acción'],S.machines.map(m=>[
+    `<b>${machineText(m)}</b>`,m.kind==='print'?`Máx. ${m.maxW} × ${m.maxH} mm · margen ${m.margin} mm · separación ${m.gap} mm · merma ${m.extra} % · ${m.rotate?'con giro':'sin giro'}`:'Auxiliar · sin consumo de papel',
+    variants.filter(x=>Object.values(x.equipment||{}).includes(m.id)).length,btn('Editar','machine.edit',m.id,'small')
+   ]))+'</div>',btn('+ Impresora','machine.new','print')+btn('+ Auxiliar','machine.new','other'));
+  if(!v)return machines+empty('Sin variantes activas','Crea una variante de producto en Catálogo.');
+  setupSku=v.sku;
+  const p=v.product,steps=M.stages(S,v),stale=Object.keys(v.equipment||{}).filter(key=>!steps.some(x=>x.key===key));
+  const sizeCard=(title,description,actions)=>`<div class="inset"><h3>${title}</h3><p>${description}</p><div class="actions">${actions}</div></div>`;
+  const sizes=panel('Producto y tamaño',recordPicker('Producto o SKU','setupSku',variants.map(x=>[x.sku,vname(x.sku)+' · '+x.sku]),setupSku)+
+   `<div class="production-pair setup-sizes">${sizeCard('Base del producto',sizeText(p.size),btn('Tamaño base','size.edit','base','small'))}
+   ${sizeCard(v.size?'Tamaño propio':'Variante · hereda la base',sizeText(v.size||p.size),btn('Tamaño propio','size.edit','sku','small')+(v.size&&p.size?btn('Usar base','size.inherit','','small'):''))}</div>`,btn('Ver ficha','product.sku',setupSku,'small'));
+  const stations=panel('Máquinas por etapa',`<div data-stations>`+
+   stale.map(key=>warn(`La ruta cambió. Retira la asignación anterior de ${esc(by(S.machines,v.equipment[key]).name)} y vuelve a elegir la etapa. ${btn('Retirar','stage.clear',key,'small')}`)).join('')+
+   (steps.length?table(['Proceso','Etapa','Máquina','Acción'],steps.map(s=>[
+    `${esc(s.process)} v${s.version}`,esc(s.name),machineText(s.machine),btn(s.machine?'Cambiar':'Asignar','stage.select',s.key,'small')
+   ])):info('Configura la ruta de fabricación para poder asignar máquinas.'))+'</div>',btn('Gestionar máquinas','setup.machines')+btn('Ver ruta','setup.route',v.sku));
+  return sizes+stations+sheetPanel(v,true,steps.length&&!stale.length&&(v.layout||S.boms.some(b=>b.sku===setupSku)))+machines
+ }
+ function sizeEditor(scope){
+  const v=M.variant(S,setupSku),base=scope==='base',size=base?v.product.size:v.size||v.product.size;
+  modal(base?'Tamaño base · '+esc(v.product.name):'Tamaño propio · '+esc(v.sku),
+   `<p>Medidas finales en milímetros. ${base?'Aplica a las variantes sin tamaño propio.':'Solo cambia esta variante.'}</p>`+
+   sizeFields(size||{pieces:1,bleed:0})+'<div data-preview aria-live="polite"></div>',
+   d=>commit('size.save',{...d,product:v.product.id,sku:base?null:v.sku}),'Guardar tamaño');
+  livePreview(d=>{
+   const affected=base?v.product.variants.filter(x=>x.active&&!x.size):[v];
+   return affected.filter(x=>x.layout).map(x=>{
+    const plan=M.impose({...M.layoutFor(S,{...x,product:v.product}),...d},1);
+    return `<p>${esc(x.sku)} · ${plan.capacity} posiciones · ${fmt(plan.sheets)} pliegos por unidad</p>`
+   }).join('')
+  })
+ }
+ function machineEditor(id,kind){
+  const m=by(S.machines,id)||{kind,margin:0,gap:0,extra:0,rotate:true};
+  const affected=id?M.variants(S).filter(v=>v.active&&v.product.active&&Object.values(v.equipment||{}).includes(id)):[];
+  modal(id?'Editar máquina':kind==='print'?'Nueva impresora':'Nueva máquina auxiliar',
+   field('Nombre de la máquina','name',m.name)+
+   (m.kind==='print'?'<p>Formato máximo de entrada en milímetros. El pliego real se elige en cada variante.</p>'+
+    form(measureField(m,'Ancho máximo','maxW')+measureField(m,'Alto máximo','maxH'))+pressFields(m):'<p>Equipo para preparación, corte o acabados. No calcula la plancha.</p>')+
+   `<small>${affected.length} variantes vinculadas. Se mantienen los lotes en curso.</small><div data-preview aria-live="polite"></div>`,
+   d=>commit('machine.save',{...d,id,kind:m.kind}),'Guardar máquina');
+  if(m.kind==='print')livePreview(d=>{
+   const preview={...S,machines:S.machines.map(x=>x.id===id?{...x,...d,rotate:!!d.rotate}:x)};
+   return affected.filter(v=>v.layout).map(v=>{
+    const plan=M.impose(M.layoutFor(preview,v),1);
+    return `<p>${esc(v.sku)} · ${plan.capacity} posiciones · ${fmt(plan.sheets)} pliegos por unidad</p>`
+   }).join('')
+  })
+ }
+ function stageMachineEditor(key){
+  const v=M.variant(S,setupSku),stage=M.stages(S,v).find(x=>x.key===key);
+  const data=d=>({sku:v.sku,key,machine:d.machine});
+  modal('Máquina · '+esc(stage.name),`<p>${esc(vname(v.sku))} · ${esc(stage.process)}</p>`+
+   recordPicker('Máquina','machine',[['','Manual · sin máquina'],...S.machines.map(m=>[m.id,m.name+(m.kind==='print'?' · Impresión':' · Auxiliar')])],stage.machine?.id||'')+
+   '<p>Una sola etapa calcula la plancha. Las demás pueden ser manuales o usar máquinas auxiliares.</p><div data-preview aria-live="polite"></div>',
+   d=>commit('stage.assign',data(d)),'Guardar asignación');
+  livePreview(d=>{
+   const proposed=M.apply(S,session,'stage.assign',data(d)).state,updated=M.variant(proposed,v.sku);
+   return updated.layout?plate(M.impose(M.layoutFor(proposed,updated),1),[v.sku]):info('Configura el papel y el pliego para ver la distribución.')
+  })
+ }
  function layoutEditor(id){
-  const v=M.variant(S,id),l=v.layout||{width:90,height:54,pieces:1,sheetW:500,sheetH:350,margin:5,bleed:2,gap:2,extra:3,rotate:true};
+  const v=M.variant(S,id),size=v.size||v.product.size,machine=M.printingMachine(S,v);
+  const l=v.layout||{pieces:1,sheetW:machine?.maxW,sheetH:machine?.maxH,margin:0,bleed:0,gap:0,extra:0,rotate:true};
   const raw=M.variants(S).filter(m=>m.active&&m.product.active&&m.product.type==='raw_material'&&m.sku!==id).map(m=>[m.sku,vname(m.sku)+' · '+m.sku]);
-  const measure=(label,key)=>field(label,key,l[key],'number',true,`min="0" step="${key==='pieces'?1:.01}"`);
   modal('Plancha · '+esc(id),`<p>Medidas en milímetros. Usa una materia prima cuyo inventario se cuente por pliego. No la repitas en la receta.</p>
    ${recordPicker('Papel','material',raw,l.material||raw.find(([id])=>id==='SC-PAPEL')?.[0]||'')}
    <h3>Producto terminado</h3>
-   ${form(measure('Ancho de pieza','width')+measure('Alto de pieza','height')+measure('Piezas por unidad vendida','pieces')+measure('Sangrado por lado','bleed'))}
+   ${size?`<p>${sizeText(size)} · ${v.size?'Tamaño propio':'Tamaño base'}</p>`:sizeFields(l)}
    <h3>Pliego y máquina</h3>
-   ${form(measure('Ancho del pliego','sheetW')+measure('Alto del pliego','sheetH')+measure('Margen por lado','margin')+measure('Separación entre sangrados','gap')+measure('Merma adicional (%)','extra')+check('Permitir giro de 90°','rotate',l.rotate))}
+   ${form(measureField(l,'Ancho del pliego','sheetW')+measureField(l,'Alto del pliego','sheetH'))}
+   ${machine?info(`${machineText(machine)} · Máx. ${machine.maxW} × ${machine.maxH} mm · margen ${machine.margin} mm · separación ${machine.gap} mm · merma ${machine.extra} %`):'<small>Parámetros manuales. Asigna una impresora en Configuración del taller para reutilizar sus valores.</small>'+pressFields(l)}
    <h3>Vista previa · una unidad</h3><div data-preview aria-live="polite"></div>`,
    d=>commit('variant.layout',{...d,product:v.product.id,sku:id}),'Guardar plancha');
-  livePreview(d=>plate(M.impose(d,1),[id]))
+  livePreview(d=>plate(M.impose(M.layoutFor(S,v,d),1),[id]))
  }
  function inputList(j){
   return j.inputs.map(c=>`<b>${fmt(c.qty)} ${esc(c.unit)}</b> · ${esc(vname(c.sku))} (${esc(c.sku)})`).join('<br>')
@@ -1452,7 +1546,7 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
    d=>{jobId=commit('job.start',d,'Producción iniciada. Consumo registrado en Kardex.');page='workshop';detail=null;filter='';guideStep=null},'Iniciar y descontar');
   livePreview(d=>{
    const j=M.prepare(S,d);
-   return (j.plan?plate(j.plan,j.refs):'')+`<p>${j.refs.length} cupos · ${fmt(j.units)} unidades${j.plan?' · '+fmt(j.units*j.plan.layout.pieces)+' piezas':''}</p>${inputList(j)}<p>${j.steps.map(s=>esc(s.name)).join(' → ')}</p>`
+   return (j.plan?plate(j.plan,j.refs):'')+`<p>${j.refs.length} cupos · ${fmt(j.units)} unidades${j.plan?' · '+fmt(j.units*j.plan.layout.pieces)+' piezas':''}</p>${inputList(j)}<p>${j.steps.map(s=>esc(s.name)+(s.machine?' · '+machineText(s.machine):'')).join(' → ')}</p>`
   })
  }
  function workshop(){
@@ -1468,14 +1562,14 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
     can('job:start')?btn('Nueva producción','job.new','','primary'):'')
   }
   const step=j.steps[j.index],operate=can('job:pass');
-  const active=step?`<h3>${esc(step.process)} · ${esc(step.name)}</h3>
+  const active=step?`<h3>${esc(step.process)} · ${esc(step.name)}</h3>${step.machine?info('Máquina: '+machineText(step.machine)):''}
    ${j.issue?warn('Caso abierto: '+esc(j.issue)):step.controls.map(t=>`<p>○ ${esc(t)}</p>`).join('')}
    ${operate?`<div class="actions">${j.issue?btn('Resolver caso','job.resolve',j.id,'primary'):btn('Validar etapa','job.pass',j.id,'primary')+btn('Abrir caso','job.issue',j.id)}</div>`:info('Pendiente de validación por el operario.')}`:tag('Terminado · ingreso registrado en Kardex');
   return link('← Todos los lotes','job.open')+
    panel(esc(j.id)+' · '+esc(cname(j.company)),`<b>${esc(vname(j.sku))} · ${fmt(j.units)} unidades</b>
-    <p>${esc(j.sku)} · ${esc(j.refs.join(' · '))} · ${fmt(j.qty)} por cupo</p>${active}`)+
+    <p>${esc(j.sku)} · ${esc(j.refs.join(' · '))} · ${fmt(j.qty)} por cupo</p>${j.size?`<small>${sizeText(j.size)}</small>`:''}${active}`)+
    panel('Etapas',table(['Proceso','Etapa','Estado','Controles'],j.steps.map((s,i)=>[
-    `${esc(s.process)} v${s.version}`,esc(s.name),s.approval?tag('✓ Aprobada','passed'):tag(i===j.index?'En curso':'Pendiente','neutral'),
+    `${esc(s.process)} v${s.version}`,esc(s.name)+(s.machine?`<br><small>${machineText(s.machine)}</small>`:''),s.approval?tag('✓ Aprobada','passed'):tag(i===j.index?'En curso':'Pendiente','neutral'),
     s.controls.map(t=>s.approval?`<span class="passed">✓ ${esc(t)}</span>`:esc(t)).join('<br>')])) )+
    panel('Material consumido',`<small>${esc(by(S.owners,j.origin.owner).name)} · ${esc(by(S.locations,j.origin.loc).name)} · Ruta v${j.routeVersion}${j.bomVersion?' · BOM v'+j.bomVersion:''}${j.plan?' · Plancha '+esc(j.layoutVersion):''}</small>
     <p>${inputList(j)}</p>${j.plan?plate(j.plan,j.refs):''}`)+
@@ -1533,7 +1627,20 @@ case 'variant.add':modal('Nueva variante',`<p>Producto: <b>${esc(p.name)}</b></p
 case 'variant.disable':confirm('Dar de baja variante','Se retirarán sus publicaciones. No se modifica el stock.','variant.disable',{product:p.id,sku:id});return;
 case 'variant.clear':commit('variant.image',{product:id,sku,remove:true});break;
 case 'variant.layout':layoutEditor(id);return;
-case 'layout.clear':confirm('Quitar plancha','Los lotes existentes conservan su distribución.','variant.layout',{product:detail,sku:id,remove:true});return;
+case 'setup.open':setupSku=id;go('settings');return;
+case 'setup.machines':{
+ const target=root.querySelector('[data-equipment]').closest('.panel');
+ target.querySelector('[data-fold][aria-expanded=false]')?.click();
+ target.scrollIntoView({block:'center'});target.querySelector('button').focus({preventScroll:true});return
+}
+case 'setup.route':fabrication={...fabrication,product:M.variant(S,id).product.id,sku:id,routeVersion:'',bomVersion:''};fabricationFilters.product=fabricationFilters.sku='';go('manufacturing','route');return;
+case 'machine.new':machineEditor('',id);return;
+case 'machine.edit':machineEditor(id);return;
+case 'stage.select':stageMachineEditor(id);return;
+case 'stage.clear':commit('stage.assign',{sku:setupSku,key:id,machine:''});break;
+case 'size.edit':sizeEditor(id);return;
+case 'size.inherit':commit('size.save',{product:M.variant(S,setupSku).product.id,sku:setupSku,inherit:true});break;
+case 'layout.clear':confirm('Quitar plancha','Los lotes existentes conservan su distribución.','variant.layout',{product:M.variant(S,id).product.id,sku:id,remove:true});return;
 case 'job.new':jobEditor(id);return;
 case 'job.open':jobId=id;window.scrollTo(0,0);break;
 case 'job.pass':case 'job.issue':case 'job.resolve':stageEditor(a,id);return;

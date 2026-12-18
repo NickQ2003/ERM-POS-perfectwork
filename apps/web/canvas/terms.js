@@ -1,6 +1,9 @@
 // Las definiciones son comunes a la ficha, las tablas y los formularios.
 const terms=(()=>{
  const glossary={
+  'Producto y tamaño':['El tamaño base se comparte entre las variantes del producto.','Un tamaño propio sustituye al de la base solo en el SKU seleccionado. Las medidas se expresan en milímetros.'],
+  'Máquinas por etapa':['Relaciona una etapa activa de la ruta de este SKU con un equipo del taller.','Solo una impresora determina la plancha. Las máquinas auxiliares se muestran en el lote sin duplicar el consumo.'],
+  'Máquinas':['Equipos reutilizables en varias rutas.','El máximo de entrada limita el pliego. Los parámetros de la impresora se combinan con el tamaño de la pieza para calcular el tiraje.'],
   Producto:['La ficha común de un artículo, por ejemplo, tarjetas de presentación.','Agrupa variantes. Cada una puede tener su propia imagen o usar la primera del producto.'],
   Plancha:['Distribución de los diseños sobre el pliego de papel.','Se compara una cuadrícula normal con otra girada. Cada diseño usa el mismo número de posiciones. El papel se descuenta por pliegos completos.'],
   'Lotes de producción':['Cada lote reúne cupos de una variante con igual tiraje.','La referencia distingue cada diseño. Los controles y los casos se registran para todo el lote.'],

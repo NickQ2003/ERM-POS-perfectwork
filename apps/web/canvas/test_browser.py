@@ -27,7 +27,7 @@ with sync_playwright() as p:
  expect(page.locator('[name=loginUser]')).to_have_value('u0')
  page.locator('#loginForm [type=submit]').click()
  def t1():
-  expect(page.locator('h1')).to_have_text('Centro de operaciones');assert page.locator('aside .nav').count()==11
+  expect(page.locator('h1')).to_have_text('Centro de operaciones');assert page.locator('aside .nav').count()==12
   page.locator('#context').select_option('sc');expect(page.locator('.eyebrow').first).to_have_text('Supercupos');nav('orders');expect(page.locator('main table')).to_contain_text('Supercupos');expect(page.locator('main table')).not_to_contain_text('PerfectWork');page.locator('#context').select_option('*')
  test('Consola y cambio de empresa filtran pedidos',t1)
  def t2():
@@ -246,12 +246,34 @@ with sync_playwright() as p:
   fill('sheetW',10)
   expect(page.locator('dialog [type=submit]')).to_be_disabled()
   fill('sheetW',500);submit()
+  click('setup.open')
+  expect(page.locator('main')).to_contain_text('Offset 01')
+  click('size.edit','sku');fill('width',80);submit()
+  expect(page.locator('.setup-sizes')).to_contain_text('80 × 54')
+  click('size.inherit')
+  expect(page.locator('.setup-sizes')).not_to_contain_text('80 × 54')
+  click('machine.edit','offset');fill('maxW',400)
+  expect(page.locator('dialog [type=submit]')).to_be_disabled()
+  fill('maxW',500);fill('extra',10);submit()
+  click('machine.new','other');fill('name','Equipo QA');submit()
+  click('stage.select','w1:1:archivo')
+  page.locator('dialog [data-record=machine] summary').click()
+  page.locator('dialog [type=search]').fill('Equipo QA')
+  page.get_by_role('button',name='Seleccionar Equipo QA · Auxiliar').click()
+  submit()
+  expect(page.locator('[data-stations]')).to_contain_text('Equipo QA')
+  for w in (320,390,768,1024,1440):
+   page.set_viewport_size({'width':w,'height':900})
+   assert page.evaluate('document.documentElement.scrollWidth<=window.innerWidth'),w
   login('planner');nav('workshop');click('job.new');fill('refs','PED-21-A\nPED-21-B')
+  expect(page.locator('aside [data-id=settings]')).to_have_count(0)
+  expect(page.locator('dialog .plate')).to_contain_text('93 pliegos')
   expect(page.locator('dialog .plate')).to_be_visible()
   for w in (320,390,768,1024,1440):
    page.set_viewport_size({'width':w,'height':900})
    assert page.locator('.modalbody').evaluate('e=>e.scrollWidth<=e.clientWidth'),w
   submit()
+  expect(page.locator('main')).to_contain_text('Equipo QA')
   expect(page.locator('[data-action="job.pass"]')).to_have_count(0)
   login('press');nav('workshop')
   expect(page.locator('[data-action="job.new"]')).to_have_count(0)
