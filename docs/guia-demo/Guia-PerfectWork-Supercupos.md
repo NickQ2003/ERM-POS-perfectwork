@@ -27,6 +27,7 @@ Prueba una venta de tarjetas, calcula la lona para tres pendones y sigue dos cup
 | Planificar cupos y revisar la plancha | Producción | 10 |
 | Validar etapas y resolver casos | Producción → Abrir | 11 |
 | Ajustar tamaños y máquinas por etapa | Configuración del taller | 12 |
+| Pasar ventas a la cola automáticamente | Producción → Colas por producto | 13 |
 
 > **Antes de empezar:** usa datos ficticios. Los cambios se guardan en este navegador y dirección web. Para seguir los ejemplos, cambia de perfil en la misma pestaña. Los importes están en pesos colombianos (COP).
 
@@ -45,8 +46,8 @@ Prueba una venta de tarjetas, calcula la lona para tres pendones y sigue dos cup
 | Mateo · Supervisor POS | En PerfectWork, revisar primero el turno y operar las mismas funciones que el cajero. También tiene un perfil de cajero en Supercupos. |
 | Laura · Lectura de caja PW | Consultar la caja administrativa de PerfectWork sin abrirla ni cerrarla. |
 | Camila · Lectura de identidad | Consultar cuentas y roles sin modificarlos. |
-| Planificación de producción | Revisar el tiraje, iniciar un lote y descontar insumos. |
-| Operario de producción | Validar etapas, registrar casos y recibir el producto terminado. |
+| Planificación de producción | Programar planchas, ajustar cupos e iniciar trabajos manuales. |
+| Operario de producción | Iniciar planchas llenas, validar etapas, resolver casos y recibir el producto terminado. |
 
 ## Cómo se relacionan las empresas y el inventario
 
@@ -89,7 +90,7 @@ En **Catálogo**, busca «tarjetas» y abre la ficha de **Tarjetas de presentaci
 
 En **Definiciones** se gestionan categorías y atributos. Los atributos no crean variantes automáticamente. En **Editar producto** puedes cambiar datos y categorías. **Imágenes** permite añadir archivos locales JPEG o PNG de hasta 5 MiB.
 
-> **Para cotizar:** la variante debe estar activa y publicada en el POS de esa empresa, con un único precio vigente mayor que cero. La demo de venta directa excluye los artículos con receta de fabricación.
+> **Para cotizar:** la variante debe estar activa y publicada en el POS de esa empresa, con un único precio vigente mayor que cero. Si tiene receta, activa la venta por cupos (pág. 13).
 
 ---
 
@@ -278,7 +279,7 @@ La demo simula el taller en este navegador, sin conexión a máquinas. No proces
 
 # Cupos y planchas
 
-Un **cupo** representa un diseño. Un **lote** agrupa varios diseños de la misma variante con igual cantidad por diseño. En esta prueba, cada cupo es un millar de tarjetas de 90 × 54 mm.
+Un **cupo** representa un diseño. Un **lote** agrupa diseños compatibles del mismo producto. En esta prueba manual, cada cupo es un millar de tarjetas de 90 × 54 mm. Para recibir las ventas automáticamente, consulta la página 13.
 
 ## Preparar la variante
 
@@ -345,3 +346,29 @@ Entra como **Propietario global** y abre **Configuración del taller**. También
 Con los valores de la página 10, cambia la merma de **Offset 01** del 3 % al 10 %. Para dos diseños, los 84 pliegos de tiraje requieren ahora 9 adicionales: **93 en total**. Prueba con referencias nuevas y restaura el 3 % al terminar.
 
 > La configuración de una máquina se comparte entre los SKU vinculados. Los lotes iniciados conservan la revisión anterior. Si una actualización de ruta retira una etapa asignada, revisa el aviso y vuelve a vincular su equipo antes de producir.
+
+---
+
+# De la venta a la cola de producción
+
+Cada unidad vendida por cupos ocupa un lugar en una plancha. El sistema agrupa variantes del mismo producto cuando coinciden el papel, las medidas, el tiraje, la ruta y los equipos. **Tarjetas y calendarios nunca se mezclan**, aunque usen la misma máquina.
+
+## 1. Configura el producto
+
+Como propietario, abre **Configuración del taller → Ventas a producción**. Selecciona el SKU de referencia que aporta la plancha y los equipos a las variantes sin configuración propia. Usa toda la capacidad o define un máximo de cupos. El ejemplo de Supercupos ya está activo.
+
+## 2. Prueba una venta de tres cupos
+
+1. En **Planificación de producción → Producción → Programar plancha**, elige `SC-MILLAR`, la sede Supercupos y **2 cupos**. Nombra la plancha «Turno A». Puedes programar más turnos con sus propios límites.
+2. Cambia a **Mateo · Cajero POS de Supercupos**. Abre caja y vende **1** unidad de `SC-MILLAR` y **2** de `SC-MILLAR-B`. Cotiza y confirma la venta.
+3. Abre **Producción** como operario. Si la cola estaba vacía antes del ejemplo, verás la primera plancha llena y la siguiente con un cupo. Sin programación previa, la venta abre su propia plancha.
+
+![Cola de Supercupos con una plancha llena y otra pendiente](colas.png)
+
+## 3. Produce y entrega
+
+En **Ver plancha**, comprueba los pedidos y pulsa **Iniciar producción**. Se descuentan los insumos. Por cada impresora pasa primero la plancha que se llenó primero. Termina sus controles para liberar la máquina. Planificación puede ajustar los cupos de la siguiente plancha al tiraje deseado, sin excluir ventas ya asignadas.
+
+Al aprobar la última etapa, el sistema reserva cada variante para su pedido. En **Pedidos de sede → Confirmados → Ver pedido** puedes revisar cada plancha y recibir abonos. Para entregar debes completar todos los cupos y dejar el saldo en cero.
+
+> Usa la misma pestaña para cambiar de perfil. Solo se encolan ventas confirmadas en el POS de esta demo. Los borradores y las cotizaciones no ocupan cupos.
