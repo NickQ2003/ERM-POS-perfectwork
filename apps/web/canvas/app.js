@@ -81,6 +81,19 @@ function guideItems(host){
   ['Entra a la demo','Ingresa con el perfil elegido. Puedes cambiarlo desde la barra superior.','[type=submit]']
  ];
  if(host===dialog){
+  if(dialog.querySelector('[data-record=recipient]'))return [
+   ['Busca la cuenta','Elige una cuenta activa. El propietario global no se puede modificar.','[data-record=recipient]'],
+   ['Comprueba el cambio','Revisa qué rol se reemplaza y qué permisos tendrá la cuenta. Las asignaciones POS se conservan.','.access-preview']
+  ];
+  if(dialog.querySelector('.role-builder'))return [
+   ['Nombra la función','Elige un nombre fácil de reconocer. Puedes empezar con un ejemplo y ajustar sus permisos.','.role-start'],
+   ['Elige qué podrá consultar','Activa las tarjetas necesarias. Para caja y pedidos marca una o varias empresas, o todas las actuales y futuras.','.role-options'],
+   ['Verifica el alcance','Comprueba la vista previa antes de guardar. Los cambios afectan a las cuentas que usan este rol.','.access-preview']
+  ];
+  if(dialog.querySelector('[data-record=role]'))return [
+   ['Busca un rol','Abre la lista y busca el nombre del rol. Elegir otro sustituye el anterior.','[data-record=role]'],
+   ['Comprueba el acceso','Revisa las consultas y empresas antes de guardar. El acceso al punto de venta se asigna aparte.','.access-preview']
+  ];
   if(dialog.querySelector('#cvStage')&&!dialog.querySelector('.cv-node'))return [
    ['Empieza la ruta','Pulsa Agregar proceso y elige una plantilla con versión guardada. Después podrás activar sus etapas.','[data-cv=add]']
   ];
@@ -104,6 +117,10 @@ function guideItems(host){
    ['Finaliza la operación',`Pulsa «${submit}» cuando termines. Si hay un error, revisa el aviso del formulario.`,'[type=submit]']
   ]
  }
+ if(!owner()&&!site()&&!['home','identity','adminCash'].includes(page))return [
+  ['Consulta autorizada',accessText(page),'.work .panel'],
+  ['Revisa los registros','Consulta los datos de la tabla. Las listas largas permiten buscar en todas las páginas.','.work .panel-content']
+ ];
  const areas=workspacePages();
  if(areas.length)return areas.map(([id,title,,,text])=>[title,text,`[data-area="${id}"]`,id]);
  const first='.work .panel',list='.work .panel-content';
@@ -327,7 +344,7 @@ function scopeKeys(){return stockScope}const status=o=>o.delivered?tag('Entregad
    +grid(metric('Caja de turno',cash?'Abierta':'Cerrada',a.site.name,'posCash')+metric('Borradores',orders.filter(o=>o.status==='draft').length,'Sin confirmar','orders')+metric('Listos para entregar',orders.filter(o=>o.status==='confirmed'&&!o.delivered&&balance(o)===0).length,'Confirmados con saldo cero','catalog'))
    +panel('Pedidos recientes',orders.length?posOrderRows(orders.slice(-5).reverse()):empty('Aún no hay pedidos','Los pedidos de esta sede aparecerán aquí.'));
  }
- if(!a.owner)return panel('Consultas disponibles',`<div class="task-grid">${allowed().filter(key=>key!=='home').map(key=>taskCard(labels[key],key==='adminCash'?'Consulta aperturas y cierres de las empresas asignadas.':'Consulta las cuentas y los roles que puedes ver.',key)).join('')}</div>${allowed().length===1?empty('Sin módulos asignados','Solicita acceso al administrador.'):''}`);
+ if(!a.owner)return panel('Consultas disponibles',`<div class="task-grid">${allowed().filter(key=>key!=='home').map(key=>taskCard(labels[key],accessText(key),key)).join('')}</div>${allowed().length===1?empty('Sin módulos asignados','Solicita acceso al administrador.'):''}`);
 let cs=companies(),os=S.orders.filter(o=>!o.site&&cs.some(c=>c.id===o.company)),vs=M.variants(S).filter(v=>v.active&&v.product.active),issues=vs.filter(v=>v.product.type==='sellable'&&S.offers.some(o=>o.sku===v.sku&&cs.some(c=>c.id===o.company)&&o.published&&(M.currentPrices(o).length!==1||M.currentPrices(o)[0].amount<=0)));
  return panel('¿Qué quieres hacer?',`<div class="task-grid">${taskCard('Gestionar productos','Crea productos, variantes y precios.','catalog')}${taskCard('Revisar inventario','Consulta existencias o registra movimientos.','inventory')}${taskCard('Configurar fabricación','Diseña etapas y rutas o calcula materiales.','manufacturing')}</div>`)
   +grid(metric('Empresas en contexto',cs.length,'Según el selector superior','companies')+metric('Pedidos en borrador',os.length,'Sin reserva ni cobro','orders')+metric('SKU activos',vs.length,'Catálogo compartido','catalog')+metric('Precios a revisar',issues.length,'En ofertas publicadas','audit'))
@@ -444,7 +461,7 @@ function inventory(){let k=stockScope,b=M.balance(S,k),rs=S.reservations.filter(
   const name=options.find(([id])=>id===selected)?.[1]??selected;
   const rows=options.map(([id,name])=>({id,name,cells:[esc(name)]}));
   return `<details class="record" data-record="${field}">
-   <summary>${caption?'':label+': '}<strong>${esc(caption||name)}</strong>${caption?'<span>Cambiar</span>':''}</summary>
+   <summary>${caption?'':label+': '}<strong>${esc(caption||name||'Seleccionar')}</strong>${caption?'<span>Cambiar</span>':''}</summary>
    <input type="hidden" name="${field}" value="${esc(selected)}">
    ${fabricationTable({title:label,columns:[label],rows,selected,search:'Buscar '+label.toLowerCase()})}
   </details>`
@@ -467,6 +484,12 @@ function inventory(){let k=stockScope,b=M.balance(S,k),rs=S.reservations.filter(
   record.querySelector('input[type=hidden]').value=id;
   record.querySelector('strong').textContent=row.cells[0].textContent;
   finishChoice(record,choice)
+  if(field==='role')dialog.querySelector('.access-preview').innerHTML=accessSummary(by(S.roles,id).grants)
+  if(field==='recipient'){
+   const user=by(S.users,id);
+   dialog.querySelector('[data-previous-role]').textContent=`Rol actual de ${user.name}: ${user.roles.map(key=>by(S.roles,key)?.name).join(', ')||'Sin rol'}. Se reemplazará al guardar.`;
+   dialog.querySelector('[type=submit]').disabled=false
+  }
  });
  function finishChoice(container,choice){
   for(const button of container.querySelectorAll('[data-fab-choice]')){
@@ -599,7 +622,175 @@ function bomResult(v,n){return table(['Insumo','Por unidad','Requerido','Unidad'
    +panel('Historial',table(['Empresa','Apertura','Fondo','Cierre','Importe declarado'],S.adminCash.filter(x=>cs.some(c=>c.id===x.company)).slice().reverse().map(x=>[esc(cname(x.company)),date(x.start),money(x.opening),date(x.end),money(x.closing)])))
  }
 function companySettings(){return panel('Empresas',table(['Empresa','Modelo','Canales'],S.companies.map(c=>[esc(c.name),esc(c.kind),'Web · POS'])),btn('+ Empresa','company.add','','primary'))+panel('Sedes POS',table(['Sede','Empresa','Titular','Ubicación','Acciones'],S.sites.map(s=>[esc(s.name),esc(cname(s.company)),esc(by(S.owners,s.owner)?.name),esc(by(S.locations,s.loc)?.name),btn('Cambiar origen','site.scope',s.id,'small')])),btn('+ Sede','site.add','','primary'))+panel('Titulares',table(['Titular'],S.owners.map(o=>[esc(o.name)])),btn('+ Titular','owner.add','','primary'))+panel('Ubicaciones',table(['Ubicación'],S.locations.map(o=>[esc(o.name)])),btn('+ Ubicación','location.add','','primary'))}
- const permissionLabels={'users:read':'Consultar usuarios','roles:read':'Consultar roles','cash:read':'Consultar caja administrativa'};
+ function accessText(key){
+  return M.access(S,actor().grants).filter(spec=>spec.module===key).map(spec=>spec.summary).join(' ')
+ }
+ function delegatedView(){
+  const variants=M.variants(S);
+  switch(page){
+   case 'catalog':return panel('Productos y presentaciones',table(['Producto','Variante','SKU','Estado'],variants.map(v=>[
+    esc(v.product.name),esc(v.name),esc(v.sku),tag(v.product.active&&v.active?'Activo':'Inactivo')
+   ])));
+   case 'customers':return panel('Clientes registrados',table(['Cliente','Estado'],S.customers.map(c=>[esc(c.name),tag(c.active?'Activo':'Inactivo')])));
+   case 'orders':return panel('Pedidos en preparación',table(['Pedido','Empresa','Canal','Líneas'],S.orders.filter(o=>!o.site&&can('orders:read',o.company)).map(o=>[
+    esc(o.id),esc(cname(o.company)),channelName(o.channel),o.items.length
+   ])));
+   case 'inventory':return panel('Existencias por almacén',table(['SKU','Titular','Ubicación','Físico','Reservado','Disponible'],S.balances.map(k=>{
+    const b=M.balance(S,k);
+    return [esc(k.sku),esc(by(S.owners,k.owner).name),esc(by(S.locations,k.loc).name),fmt(b.physical),fmt(b.reserved),fmt(b.available)]
+   })));
+   case 'manufacturing':return panel('Rutas y materiales',table(['Producto','SKU','Ruta','Procesos activos','Insumos por unidad'],variants.map(v=>{
+    const route=M.route(S,v.product.id,v.sku),recipe=S.boms.find(b=>b.sku===v.sku)?.versions.at(-1);
+    return [esc(v.product.name),esc(v.sku),!route.record?'Sin ruta':route.inherited?'Base':'Propia',
+     route.record?.versions.at(-1).processes.filter(p=>p.enabled).map(p=>esc(by(S.templates,p.template).name)).join(' → ')||'—',
+     recipe?.components.map(c=>`${fmt(c.qty)} ${esc(c.unit)} · ${esc(c.sku)}`).join('<br>')||'Sin receta']
+   })));
+   case 'companies':return panel('Empresas y puntos de venta',table(['Empresa','Sede','Titular','Ubicación'],S.companies.flatMap(c=>{
+    const sites=S.sites.filter(s=>s.company===c.id);
+    return sites.length?sites.map(s=>[esc(c.name),esc(s.name),esc(by(S.owners,s.owner).name),esc(by(S.locations,s.loc).name)]):[[esc(c.name),'Sin sede','—','—']]
+   })));
+   case 'home':case 'identity':case 'adminCash':case 'audit':return views[page]();
+   default:return empty('Sin acceso','Esta consulta no está disponible para tu rol.')
+  }
+ }
+ function scopeNames(spec,grants){
+  if(!spec.scoped)return 'Global';
+  const selected=grants.filter(g=>g.perm===spec.perm);
+  return selected.some(g=>g.company==='*')?'Todas las empresas':selected.map(g=>cname(g.company)).join(', ')
+ }
+ function accessSummary(grants){
+  const selected=M.access(S,grants);
+  return `<h3>Vista previa · ${selected.length} de ${M.permissions.length} permisos</h3>
+   ${selected.length?`<ul class="grant-summary">${selected.map(spec=>`<li><strong>${spec.title}</strong><span>${esc(scopeNames(spec,grants))}</span></li>`).join('')}</ul>`:'<p>Sin consultas de consola. Este rol puede usarse para una cuenta exclusivamente POS.</p>'}
+   <small>Solo lectura. No permite crear, modificar ni eliminar registros. El acceso POS se asigna por sede.</small>`
+ }
+ function roleEditor(action,id){
+  const source=by(S.roles,id),editing=action==='role.update';
+  const grants=source?.grants||[],members=editing?S.users.filter(u=>u.active&&u.roles.includes(id)):[];
+  const presets={
+   'Comercial':['catalog','customers','orders'],
+   'Operaciones':['catalog','inventory','manufacturing'],
+   'Finanzas':['orders','adminCash'],
+   'Sin permisos':[]
+  };
+  const card=spec=>{
+   const selected=grants.filter(g=>g.perm===spec.perm);
+   const active=M.access(S,selected).length>0,global=selected.some(g=>g.company==='*');
+   return `<section class="permission-card" data-permission="${spec.perm}">
+    <label><input type="checkbox" data-access aria-label="${spec.title}" ${active?'checked':''}>
+     <span><strong>${spec.title}</strong><small>${spec.summary}</small><small class="scope-text">${spec.scoped?'Por empresa':'Global · datos compartidos'}</small></span>
+    </label>
+    ${spec.scoped?`<fieldset ${active?'':'hidden'}><legend>Empresas para ${spec.title.toLowerCase()}</legend>
+     <label><input type="checkbox" data-global ${global?'checked':''}>Todas, incluidas las futuras</label>
+     ${S.companies.map(c=>`<label><input type="checkbox" data-company="${esc(c.id)}" ${selected.some(g=>g.company===c.id)?'checked':''} ${global?'disabled':''}>${esc(c.name)}</label>`).join('')}
+    </fieldset>`:''}
+   </section>`
+  };
+  const groups=[...new Set(M.permissions.map(p=>p.group))];
+  const legacy=grants.some(g=>!M.access(S,[g]).length);
+  modal(editing?'Editar rol':source?'Duplicar rol':'Crear rol',`<div class="role-builder">
+   <div class="role-start">
+    ${field('Nombre del rol','name',editing?source.name:source?'Copia de '+source.name:'','text',true,'placeholder="Ej. Consulta de almacén"')}
+    <p class="muted">Empezar con un ejemplo sustituye la selección actual. Después puedes ajustarla.</p>
+    <div class="actions">${Object.keys(presets).map(name=>`<button type="button" class="small" data-preset="${name}">${name}</button>`).join('')}</div>
+   </div>
+   <div class="role-options">
+    <input type="search" aria-label="Buscar permisos" placeholder="Buscar por módulo o tarea" data-permission-search>
+    ${groups.map(group=>`<section data-permission-group><h3>${group}</h3><div class="permission-grid">${M.permissions.filter(p=>p.group===group).map(card).join('')}</div></section>`).join('')}
+    <p hidden data-no-permissions>Sin coincidencias. Prueba con otro término.</p>
+   </div>
+   <aside class="role-side">
+    <div class="access-preview" aria-live="polite"></div>
+    ${editing?`<p><b>${members.length} cuentas activas</b> con este rol. Los cambios se aplican al guardar.</p>${members.length?`<details><summary>Ver cuentas afectadas</summary>${members.map(u=>`<p>${esc(u.name)}</p>`).join('')}</details>`:''}`:'<p>Después de guardar, pulsa Asignar en la fila del rol o selecciónalo al crear una cuenta.</p>'}
+    ${legacy?warn('Hay permisos anteriores sin efecto. Al guardar solo se conservarán los permisos seleccionados.'):''}
+   </aside>
+  </div>`,data=>{
+   const {selected,missing}=selection();
+   if(missing.length)throw Error('Selecciona al menos una empresa para: '+missing.join(', ')+'.');
+   commit(editing?'role.update':'role.add',{id:editing?id:undefined,name:data.name,grants:selected},editing?'Rol actualizado para las cuentas asignadas.':'Rol creado. Pulsa Asignar en su fila para elegir una cuenta.')
+  },editing?'Guardar cambios':'Crear rol');
+  const builder=dialog.querySelector('.role-builder'),cards=[...builder.querySelectorAll('[data-permission]')];
+  const search=builder.querySelector('[data-permission-search]');
+  const jump=document.createElement('button');
+  jump.type='button';jump.className='small preview-jump';
+  dialog.querySelector('.modalfoot').prepend(jump);
+  jump.addEventListener('click',()=>{
+   const missing=cards.find(card=>card.querySelector('[data-access]').checked&&card.querySelector('fieldset')&&!card.querySelector('fieldset :checked'));
+   if(missing){
+    search.value='';filterPermissions();
+    missing.querySelector('[data-global]').focus()
+   }else builder.querySelector('.access-preview').scrollIntoView({block:'center'})
+  });
+  function selection(){
+   const selected=[],missing=[];
+   for(const tile of cards){
+    if(!tile.querySelector('[data-access]').checked)continue;
+    const perm=tile.dataset.permission,all=tile.querySelector('[data-global]');
+    if(!all||all.checked)selected.push({perm,company:'*'});
+    else{
+     const companies=tile.querySelectorAll('[data-company]:checked');
+     if(!companies.length)missing.push(tile.querySelector('strong').textContent);
+     companies.forEach(c=>selected.push({perm,company:c.dataset.company}))
+    }
+   }
+   return {selected,missing}
+  }
+  function refresh(){
+   for(const tile of cards){
+    const scope=tile.querySelector('fieldset');
+    if(!scope)continue;
+    scope.hidden=!tile.querySelector('[data-access]').checked;
+    const all=scope.querySelector('[data-global]').checked;
+    scope.querySelectorAll('[data-company]').forEach(c=>c.disabled=all)
+   }
+   const {selected,missing}=selection();
+   builder.querySelector('.access-preview').innerHTML=accessSummary(selected)+(missing.length?warn('Falta elegir empresa: '+missing.join(', ')):'');
+   jump.textContent=missing.length?'Elegir empresa':`Resumen (${M.access(S,selected).length})`;
+   jump.classList.toggle('incomplete',!!missing.length);
+   dialog.querySelector('[type=submit]').disabled=!!missing.length
+  }
+  function filterPermissions(){
+   const query=searchText(search.value);
+   cards.forEach(tile=>tile.hidden=!searchText(tile.textContent).includes(query));
+   for(const group of builder.querySelectorAll('[data-permission-group]'))group.hidden=!group.querySelector('[data-permission]:not([hidden])');
+   builder.querySelector('[data-no-permissions]').hidden=cards.some(tile=>!tile.hidden)
+  }
+  builder.addEventListener('change',refresh);
+  search.addEventListener('input',filterPermissions);
+  search.addEventListener('keydown',e=>{if(e.key==='Enter')e.preventDefault()});
+  builder.addEventListener('click',e=>{
+   const preset=e.target.closest('[data-preset]');
+   if(!preset)return;
+   for(const tile of cards){
+    const spec=M.permissions.find(p=>p.perm===tile.dataset.permission);
+    tile.querySelector('[data-access]').checked=presets[preset.dataset.preset].includes(spec.module);
+    tile.querySelectorAll('fieldset input').forEach(c=>c.checked=false)
+   }
+   search.value='';filterPermissions();refresh()
+  });
+  refresh()
+ }
+ function assignRole(id){
+  const role=by(S.roles,id);
+  const candidates=S.users.filter(u=>u.active&&!u.owner&&!u.roles.includes(id));
+  modal('Asignar rol · '+esc(role.name),
+   (candidates.length?recordPicker('Cuenta','recipient',opts(candidates),''):info('No quedan cuentas activas sin este rol. Puedes crear una cuenta desde Usuarios.'))+
+   `<p data-previous-role role="status"></p><div class="access-preview">${accessSummary(role.grants)}</div>`,data=>{
+    if(!candidates.some(u=>u.id===data.recipient))throw Error('Selecciona una cuenta.');
+    commit('user.role',{id:data.recipient,role:id},'Rol asignado. La cuenta verá sus permisos al ingresar.')
+   },'Asignar rol');
+  dialog.querySelector('[type=submit]').disabled=true
+ }
+ function accountEditor(action,id){
+  const account=by(S.users,id),role=by(S.roles,account?.roles[0]);
+  modal(account?'Cambiar rol · '+esc(account.name):'Nueva cuenta de evaluación',
+   (account?'':form(field('Nombre','name')+field('Correo ficticio','email','','email')))+
+   recordPicker('Rol','role',opts(S.roles),role?.id||'')+
+   `<section class="access-preview" aria-live="polite">${role?accessSummary(role.grants):'Selecciona un rol para comprobar los permisos.'}</section>`,data=>{
+    if(!data.role)throw Error('Selecciona un rol para esta cuenta.');
+    commit(action,{...data,id})
+   },account?'Asignar rol':'Crear cuenta')
+ }
  function identity(){
   const manage=owner();
   const tabs=[...(can('users:read','*')?['users']:[]),...(can('roles:read','*')?['roles']:[]),...(manage?['assignments']:[])];
@@ -614,10 +805,20 @@ function companySettings(){return panel('Empresas',table(['Empresa','Modelo','Ca
    })),manage?btn('+ Cuenta','user.add','','primary'):'')
   }
   if(identityTab==='roles'){
-   return tabsMarkup+panel('Roles delegados',table(['Rol','Permisos y alcance',...actions],S.roles.map(role=>[
-    esc(role.name),role.grants.map(grant=>`${esc(permissionLabels[grant.perm]||grant.perm)} · ${esc(grant.company==='*'?'Global':cname(grant.company))}`).join('<br>')||'Sin permisos de consola',
-    ...(manage?[btn('Editar','role.update',role.id,'small')]:[])
-   ])),manage?btn('+ Rol','role.add','','primary'):'')
+   const steps=manage?`<div class="role-steps">
+    <div><b>1 · Crear el rol</b><small>Elige las consultas que necesita el equipo.</small></div>
+    <div><b>2 · Definir el alcance</b><small>Limita caja y pedidos por empresa. Las demás consultas son globales.</small></div>
+    <div><b>3 · Asignar a una cuenta</b><small>Pulsa Asignar en la fila del rol. Para vender, usa Asignaciones POS.</small></div>
+   </div>`:'';
+   return tabsMarkup+steps+panel('Roles delegados',table(['Rol','Permisos y alcance',...actions],S.roles.map(role=>{
+    const selected=M.access(S,role.grants);
+    const count=S.users.filter(u=>u.active&&u.roles.includes(role.id)).length;
+    return [
+     `<b>${esc(role.name)}</b>${manage?`<small class="panel-note">${count} ${count===1?'cuenta activa':'cuentas activas'}</small>`:''}`,
+     selected.map(spec=>`<div class="grant-row">${spec.title} <small>· ${esc(scopeNames(spec,role.grants))}</small></div>`).join('')||'Sin permisos de consola',
+     ...(manage?[`<div class="actions">${btn('Asignar','role.assign',role.id,'small')}${btn('Editar','role.update',role.id,'small')}${btn('Duplicar','role.copy',role.id,'small')}</div>`]:[])
+    ]
+   })),manage?btn('+ Crear rol','role.add','','primary'):'')
   }
   return tabsMarkup+panel('Asignaciones de acceso POS',table(['Usuario','Sede','Perfil','Acciones'],S.assignments.map(a=>[esc(by(S.users,a.user)?.name),esc(by(S.sites,a.site)?.name),a.profile==='cajero'?'Cajero':'Supervisor',btn('Revocar','assignment.revoke',a.user+'|'+a.site,'small danger')])),btn('+ Asignar sede','assignment.set','','primary'))
    +info('Cajero y supervisor operan pedidos y caja de su propia sede. La consola administrativa usa un perfil independiente.')
@@ -667,7 +868,7 @@ const views={home:dashboard,catalog,customers,orders,inventory,manufacturing,adm
    if(!items.length)return '';
    return `<div class="group">${group}</div>${items.map(key=>`<button class="nav ${page===key?'active':''}" data-action="nav" data-id="${key}" ${page===key?'aria-current="page"':''}>${icon(key)}${key==='home'?'Inicio':labels[key]}</button>`).join('')}`
   }).join('');
-  const subtitle=page==='home'?a.site?'Revisa tu turno, retoma pedidos o prepara una venta.':a.owner?'Accede a las tareas de las dos empresas desde un solo lugar.':'Estas son las consultas disponibles para tu perfil.':desc[page];
+  const subtitle=page==='home'?a.site?'Revisa tu turno, retoma pedidos o prepara una venta.':a.owner?'Accede a las tareas de las dos empresas desde un solo lugar.':'Estas son las consultas disponibles para tu perfil.':!a.owner&&!a.site?accessText(page):desc[page];
   const scope=a.site?`<span class="scope">${M.openCash(S,a.site.id)?'Caja abierta':'Caja cerrada'}</span>`:!a.owner?'<span class="scope">Solo lectura</span>':['inventory','catalog','manufacturing'].includes(page)?'<span class="scope">Recurso compartido</span>':'';
   root.innerHTML=`<div class="app">
    <aside class="sidebar ${menuOpen?'show':''}" aria-label="Menú principal">
@@ -686,7 +887,7 @@ const views={home:dashboard,catalog,customers,orders,inventory,manufacturing,adm
      <div class="demo-strip"><span>Demo · Datos ficticios</span><div class="actions"><button type="button" class="small" data-notes>Ocultar descripciones</button>${btn('Guía rápida','help','','small')}${a.owner?btn('Reiniciar demo','reset','','small'):''}</div></div>
      ${page==='catalog'&&detail?productHeader(by(S.products,detail)):`<div class="pagehead"><div><div class="eyebrow">${a.site?'Punto de venta / '+esc(cname(a.site.company)):a.owner?(context==='*'?'Administración global':esc(cname(context))):'Consola de consulta'}</div><h1>${labels[page]}</h1><p class="muted panel-note">${subtitle}</p></div>${scope}</div>`}
      ${notice?`<div role="status" class="notice ${notice.error?'error':'info'}">${esc(notice.text)} <button type="button" data-action="dismiss" class="small" aria-label="Cerrar aviso">×</button></div>`:''}
-     ${views[page]()}<footer class="foot">PerfectWork · Supercupos · Cambios guardados en este navegador.</footer>
+     ${a.owner||a.site?views[page]():delegatedView()}<footer class="foot">PerfectWork · Supercupos · Cambios guardados en este navegador.</footer>
     </div>
    </main></div>`;
   setupWorkspace();
@@ -701,10 +902,7 @@ function saveDraft(){let items=cart.map(i=>({...i}));if(draftId){let old=by(S.or
  function profileName(a){
   if(a.site)return a.profile==='cajero'?'Cajero POS':'Supervisor POS';
   if(a.owner)return 'Propietario global';
-  const modules=M.visible(S,{user:a.u.id,site:null});
-  if(modules.includes('adminCash')&&!modules.includes('identity'))return 'Consulta de caja';
-  if(modules.includes('identity')&&!modules.includes('adminCash'))return 'Consulta de usuarios y roles';
-  return 'Consulta delegada'
+  return a.u.roles.map(id=>by(S.roles,id)?.name).filter(Boolean).join(' · ')||'Consulta delegada'
  }
  const displayName=user=>user.name.split(' · ')[0];
  function startSession(user,siteId){
@@ -1228,9 +1426,9 @@ case 'owner.add':edit('Nuevo titular persona natural',field('Nombre de referenci
 case 'site.add':edit('Nueva sede POS',field('Nombre','name')+sel('Empresa','company',opts(S.companies),S.companies[0].id)+sel('Titular','owner',opts(S.owners),S.owners[0].id)+sel('Ubicación','loc',opts(S.locations),S.locations[0].id),a);return;
 case 'site.scope':{let s=by(S.sites,id);edit('Origen de stock · '+esc(s.name),sel('Titular','owner',opts(S.owners),s.owner)+sel('Ubicación','loc',opts(S.locations),s.loc),a,d=>({...d,id}));return}
 case 'identityTab':identityTab=id;break;
-case 'role.add':case 'role.update':{let r=id?by(S.roles,id):null;modal(r?'Editar rol':'Nuevo rol',form(field('Nombre del rol','name',r?.name||''))+['users:read','roles:read','cash:read'].map((perm,i)=>{let g=r?.grants.find(g=>g.perm===perm);return `<div class="item">${check(perm,'perm'+i,!!g)}${sel('Ámbito','scope'+i,[['*','Global'],...opts(S.companies)],g?.company||'*')}</div>`}).join(''),d=>commit(a,{id:id||undefined,name:d.name,grants:['users:read','roles:read','cash:read'].flatMap((perm,i)=>d['perm'+i]?[{perm,company:d['scope'+i]}]:[])}));return}
-case 'user.add':edit('Nueva cuenta de evaluación',field('Nombre','name')+field('Correo ficticio','email','','email')+sel('Rol','role',opts(S.roles),S.roles[0].id),a);return;
-case 'user.role':edit('Cambiar rol',sel('Rol','role',opts(S.roles),by(S.users,id).roles[0]),a,d=>({...d,id}));return;
+case 'role.add':case 'role.update':case 'role.copy':roleEditor(a,id);return;
+case 'role.assign':assignRole(id);return;
+case 'user.add':case 'user.role':accountEditor(a,id);return;
 case 'user.disable':confirm('Dar de baja cuenta','La cuenta perderá acceso, incluidas sus asignaciones POS.','user.disable',{id});return;
 case 'assignment.set':edit('Asignar acceso POS',sel('Cuenta','user',opts(S.users.filter(u=>u.active)),S.users[0].id)+sel('Sede','site',opts(S.sites),S.sites[0].id)+sel('Perfil','profile',[['cajero','Cajero'],['supervisor','Supervisor']],'cajero'),a);return;
 case 'assignment.revoke':{let [user,site]=id.split('|');confirm('Revocar acceso','La cuenta no podrá volver a ingresar a esta sede.','assignment.revoke',{user,site});return}

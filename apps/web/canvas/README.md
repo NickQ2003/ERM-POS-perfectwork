@@ -21,6 +21,16 @@ La flecha de cada sección minimiza o expande su contenido. **Ocultar descripcio
 
 En Fabricación, comprueba el producto y la ruta seleccionada antes de abrir **Editar ruta en canvas**. Arrastra un proceso o usa **Antes** y **Después**. Para elegir una sola variante, pulsa **Ninguna** en esa etapa y activa la que necesitas. Revisa las conexiones y pulsa **Guardar revisión**.
 
+### Crear y asignar roles
+
+Como propietario, abre **Usuarios y roles → Roles → Crear rol**. Escribe un nombre, usa un ejemplo o selecciona consultas individuales. **Comercial**, **Operaciones** y **Finanzas** reemplazan la selección del editor. **Sin permisos** permite comenzar de cero o crear un rol sin acceso a la consola.
+
+- **Por empresa:** Pedidos administrativos y Caja administrativa. Selecciona una o varias empresas, o **Todas, incluidas las futuras**. El editor no permite guardar un permiso de este tipo sin definir el alcance.
+- **Globales:** Catálogo, Clientes, Inventario, Fabricación, Empresas y sedes, Usuarios, Roles y Auditoría. Cada tarjeta describe los datos visibles. Seleccionar Usuarios no implica poder consultar la lista de roles, ni al contrario.
+- **Solo consulta:** los roles no permiten modificar datos ni conceden acceso a una sede. El propietario gestiona la consola. Para vender o gestionar la caja de una tienda usa **Asignaciones POS**.
+
+Revisa la vista previa y guarda. En la fila del rol pulsa **Asignar**, busca la cuenta y comprueba el rol que vas a reemplazar. También puedes elegir el rol al crear la cuenta. **Editar** afecta a todas las cuentas que usan el rol; **Duplicar** permite adaptarlo sin cambiar el original. Comprueba el resultado con **Cambiar perfil**.
+
 ### Recorrido comercial de referencia (datos iniciales)
 - Propietario: catalogue las tarjetas de presentación (`DEMO-TAR-001`) con $12.500 COP PerfectWork y $10.000 COP Supercupos por pack, inventario inicial 100 en almacén central (20 en almacén auxiliar independiente).
 - Andrea: sesión POS de PerfectWork; apertura $50.000; agregue dos packs, cotice $25.000 y confirme. Stock físico 100, reservado 2, disponible 98. Registre abonos de $10.000 y $15.000 y entregue. Físico 98, reservado 0. Cierre $75.000, diferencia cero.

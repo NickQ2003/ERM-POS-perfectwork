@@ -10,6 +10,22 @@ const PerfectWorkModel=(()=>{
  const get=(xs,id,msg='Registro no encontrado.')=>check(xs.find(x=>x.id===id),msg);
  function actor(s,session){let u=get(s.users,session.user,'Sesión no válida.');check(u.active,'Cuenta inactiva.');if(session.site){let site=get(s.sites,session.site);check(site.active,'Sede inactiva.');let a=check(s.assignments.find(a=>a.user===u.id&&a.site===site.id),'No tienes asignación en esta sede.');return {u,site,profile:a.profile,owner:false,grants:[]}}return {u,site:null,owner:!!u.owner,grants:s.roles.filter(r=>u.roles.includes(r.id)).flatMap(r=>r.grants)}}
  const permit=(a,p,company)=>a.owner||(!a.site&&a.grants.some(g=>g.perm===p&&(g.company==='*'||g.company===company)));
+ const permissions=[
+  {perm:'catalog:read',module:'catalog',title:'Catálogo',group:'Comercial',summary:'Productos, variantes, códigos SKU y estado. No incluye precios.'},
+  {perm:'customers:read',module:'customers',title:'Clientes',group:'Comercial',summary:'Nombres y estado de los clientes del directorio compartido.'},
+  {perm:'orders:read',module:'orders',title:'Pedidos administrativos',group:'Pedidos y caja',summary:'Número, canal y cantidad de líneas de los borradores de consola.',scoped:true},
+  {perm:'inventory:read',module:'inventory',title:'Inventario',group:'Operaciones',summary:'Unidades físicas, reservadas y disponibles por SKU y almacén.'},
+  {perm:'manufacturing:read',module:'manufacturing',title:'Fabricación',group:'Operaciones',summary:'Ruta vigente, procesos activos y materiales por variante.'},
+  {perm:'cash:read',module:'adminCash',title:'Caja administrativa',group:'Pedidos y caja',summary:'Estado, fondos e historial de aperturas y cierres. No incluye la caja POS.',scoped:true},
+  {perm:'companies:read',module:'companies',title:'Empresas y sedes',group:'Administración',summary:'Empresas, sedes y origen de sus existencias.'},
+  {perm:'users:read',module:'identity',title:'Usuarios',group:'Administración',summary:'Nombre, correo de demo, rol y estado de todas las cuentas.'},
+  {perm:'roles:read',module:'identity',title:'Roles',group:'Administración',summary:'Permisos y alcance de cada rol, sin acceso a la lista de usuarios.'},
+  {perm:'audit:read',module:'audit',title:'Auditoría',group:'Administración',summary:'Historial global de acciones, fechas, responsables y sedes.'}
+ ];
+ function access(s,grants){
+  return permissions.filter(p=>grants.some(g=>g.perm===p.perm&&
+   (g.company==='*'||(p.scoped&&s.companies.some(c=>c.id===g.company)))))
+ }
  const admin=a=>check(a.owner&&!a.site,'Operación exclusiva del propietario global.'); const pos=a=>check(a.site,'Necesitas una sesión POS asignada.');
  const variants=s=>s.products.flatMap(p=>p.variants.map(v=>({...v,product:p}))); const variant=(s,sku)=>check(variants(s).find(v=>v.sku===sku),'SKU no encontrado.');
  const offer=(s,sku,company,channel)=>s.offers.find(o=>o.sku===sku&&o.company===company&&o.channel===channel);
@@ -35,7 +51,28 @@ const PerfectWorkModel=(()=>{
  case 'site.scope':admin(a);{let site=get(s.sites,d.id);get(s.owners,d.owner);get(s.locations,d.loc);check(!openCash(s,site.id)&&!s.orders.some(o=>o.site===site.id&&o.status==='confirmed'&&!o.delivered),'Cierra caja y entrega pedidos pendientes antes de cambiar el origen (guardarraíl demo).');site.owner=d.owner;site.loc=d.loc;break}
  case 'assignment.set':admin(a);ensureActive(get(s.users,d.user));ensureActive(get(s.sites,d.site));check(['cajero','supervisor'].includes(d.profile),'Perfil inválido.');s.assignments=s.assignments.filter(x=>!(x.user===d.user&&x.site===d.site));s.assignments.push({user:d.user,site:d.site,profile:d.profile});break;
  case 'assignment.revoke':admin(a);s.assignments=s.assignments.filter(x=>!(x.user===d.user&&x.site===d.site));break;
- case 'role.add':case 'role.update':admin(a);{let grants=(d.grants||[]).map(g=>{check(['users:read','roles:read','cash:read'].includes(g.perm),'Permiso no delegable.');if(g.company!=='*')get(s.companies,g.company);return g});let r={id:d.id||uid(s,'ROL'),name:text(d.name),grants};if(action==='role.update')Object.assign(get(s.roles,d.id),r);else s.roles.push(r);break}
+ case 'role.add':case 'role.update':{
+  admin(a);
+  const editing=action==='role.update';
+  check(editing||!d.id,'El identificador del rol se genera automáticamente.');
+  const role=editing?get(s.roles,d.id):null;
+  const name=text(d.name,'Escribe el nombre del rol.');
+  check(!s.roles.some(r=>r!==role&&r.name.trim().toLowerCase()===name.toLowerCase()),'Ya existe un rol con ese nombre.');
+  const grants=[];
+  for(const {perm,company} of d.grants||[]){
+   const spec=check(permissions.find(p=>p.perm===perm),'Permiso no delegable.');
+   if(company!=='*'){
+    check(spec.scoped,'Este permiso solo admite alcance global.');
+    get(s.companies,company)
+   }
+   check(!grants.some(g=>g.perm===perm&&(g.company===company||g.company==='*'||company==='*')),'Revisa los permisos duplicados.');
+   grants.push({perm,company})
+  }
+  result=role?.id||uid(s,'ROL');
+  if(role)Object.assign(role,{name,grants});
+  else s.roles.push({id:result,name,grants});
+  break
+ }
  case 'user.add':admin(a);{let email=text(d.email);check(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),'Correo inválido.');check(!s.users.some(u=>u.email===email),'Correo duplicado.');get(s.roles,d.role);s.users.push({id:uid(s,'USR'),name:text(d.name),email,roles:[d.role],active:true});break}
  case 'user.role':admin(a);{let u=get(s.users,d.id);check(!u.owner,'El propietario global no se modifica.');get(s.roles,d.role);u.roles=[d.role];break}
  case 'user.disable':admin(a);{let u=get(s.users,d.id);check(!u.owner,'No puedes dar de baja al propietario.');u.active=false;s.assignments=s.assignments.filter(x=>x.user!==u.id);break}
@@ -121,7 +158,12 @@ const PerfectWorkModel=(()=>{
  default:fail('Operación no reconocida.');
  }
  s.audit.push({id:uid(s,'EVT'),action,actor:a.u.id,site:a.site?.id||null,date:now()});return {state:s,result};}
- function visible(s,session){let a=actor(s,session);if(a.site)return ['home','sale','posOrders','posCash'];if(a.owner)return ['home','catalog','customers','orders','inventory','manufacturing','adminCash','companies','identity','audit'];let x=['home'];if(a.grants.some(g=>g.perm==='cash:read'))x.push('adminCash');if(permit(a,'users:read','*')||permit(a,'roles:read','*'))x.push('identity');return x}
+ function visible(s,session){
+  const a=actor(s,session);
+  if(a.site)return ['home','sale','posOrders','posCash'];
+  const items=a.owner?permissions:access(s,a.grants);
+  return ['home',...new Set(items.map(p=>p.module))]
+ }
  function groupLinks(groups){
   const active=groups.filter(keys=>keys.length);
   return active.slice(1).flatMap((keys,index)=>active[index].flatMap(from=>keys.map(to=>[from,to])))
@@ -137,6 +179,6 @@ const PerfectWorkModel=(()=>{
   const overrides=Object.fromEntries(Object.entries(process.overrides??{}).filter(([key])=>keys.has(key)));
   return {...process,version:version.n,overrides}
  }
- return {initial,actor,permit,visible,apply,quote,balance,variant,variants,offer,currentPrices,price,route,clone,openCash,num,cents,amount,stageLinks,withProcessVersion};
+ return {initial,actor,permit,visible,permissions,access,apply,quote,balance,variant,variants,offer,currentPrices,price,route,clone,openCash,num,cents,amount,stageLinks,withProcessVersion};
 })();
 if(typeof module!=='undefined')module.exports=PerfectWorkModel;

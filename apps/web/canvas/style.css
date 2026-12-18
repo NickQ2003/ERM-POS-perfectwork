@@ -409,3 +409,60 @@ button.term-info:is(:focus-visible,[aria-describedby]), button.term-info:hover:n
   .product-actions button { padding: 6px 3px; }
   .product-head h1 { font-size: 24px; }
 }
+
+/* Roles: selección de consultas y alcance efectivo */
+.role-steps, .permission-grid, .role-builder { display: grid; gap: 12px; }
+.role-steps { grid-template-columns: repeat(3,minmax(0,1fr)); margin-bottom: 16px; }
+.role-steps > div, .access-preview { padding: 16px; border-radius: 10px; border: 1px solid var(--line); background: white; }
+.role-steps small, .permission-card small, .access-preview small { display: block; margin-top: 5px; }
+.grant-row + .grant-row { margin-top: 4px; }
+dialog:has(.role-builder) { width: min(1080px, calc(100vw - 20px)); max-height: 94dvh; }
+dialog:has(.role-builder) #modalForm { display: flex; flex-direction: column; max-height: 93dvh; }
+dialog:has(.role-builder) .modalbody { max-height: 78dvh; }
+.role-builder { grid-template-columns: minmax(0, 1fr) minmax(265px, 30%); align-items: start; gap: 16px 22px; }
+.role-start { display: grid; gap: 8px; }
+.role-start p { margin: 0; }
+.role-options { grid-column: 1; }
+.role-options > input { width: 100%; }
+.role-options h3 { margin: 18px 0 8px; }
+.permission-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.permission-card { border: 1px solid #c6cbd2; border-radius: 10px; overflow-wrap: anywhere; }
+.permission-card:has([data-access]:checked) { border-color: var(--ink); background: #f5f6f8; }
+.permission-card:focus-within { outline: 2px solid #596270; outline-offset: 2px; }
+.permission-card label { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; padding: 14px; }
+.permission-card input[type=checkbox] { flex: none; margin: 2px 0 0; }
+.permission-card .scope-text { font-weight: 600; color: var(--ink); margin-top: 10px; }
+.permission-card fieldset { margin: 0 14px 12px; padding: 8px 0 0; min-width: 0; border: 0; border-top: 1px solid var(--line); }
+.permission-card legend { font-size: 12px; font-weight: 650; padding: 0 6px 0 0; }
+.permission-card fieldset label { padding: 5px 0; font-size: 13px; }
+.permission-card label:has(:disabled) { cursor: default; color: var(--muted); }
+.role-side { grid-column: 2; grid-row: 1/3; position: sticky; top: 0; max-height: 70dvh; overflow: auto; }
+.role-side > p, .role-side details { margin: 12px 4px; font-size: 13px; }
+.role-side summary { cursor: pointer; font-weight: 600; }
+.preview-jump { display: none; margin-right: auto; }
+.preview-jump.incomplete { display: block; color: var(--warning); }
+.modalbody [data-previous-role] { margin: 12px 0; font-size: 13px; }
+.access-preview { background: #f5f6f8; overflow-wrap: anywhere; }
+.access-preview h3 { margin: 0; }
+.access-preview small { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
+.grant-summary { list-style: none; margin: 12px 0 0; padding: 0; }
+.grant-summary li { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 10px; margin: 8px 0; font-size: 13px; }
+.grant-summary span { color: var(--muted); }
+dialog [data-record=role] { margin: 14px 0; }
+@media (max-width: 880px) {
+  .preview-jump { display: block; }
+  .role-builder { grid-template-columns: minmax(0,1fr); }
+  .role-side { grid-column: 1; grid-row: auto; position: static; max-height: none; }
+  .role-steps { grid-template-columns: 1fr; gap: 6px; }
+  .role-steps > div { padding: 10px 14px; }
+  .role-steps small { margin-top: 2px; }
+}
+@media (max-width: 600px) {
+  .permission-grid { grid-template-columns: minmax(0,1fr); gap: 8px; }
+  dialog:has(.role-builder) :is(.modalhead,.modalbody,.modalfoot) { padding: 12px; }
+  dialog:has(.role-builder) .modalfoot button { padding: 8px 6px; font-size: 12px; }
+  .role-builder { gap: 12px; }
+  .role-start .actions { display: grid; grid-template-columns: 1fr 1fr; }
+  .role-start button { min-height: 36px; }
+  .permission-card fieldset label { padding: 9px 0; }
+}

@@ -91,5 +91,28 @@ run('BOM versionada no toca stock',()=>{let before=M.balance(S,K);doIt(O,'bom.ve
  });
 run('Revocación de asignación invalida sesión',()=>{doIt(O,'assignment.revoke',{user:'u1',site:'s1'});assert.throws(()=>M.actor(S,P),/asignación/)});
 run('Auditoría local registra actor y acción',()=>assert(S.audit.some(e=>e.action==='pos.deliver'&&e.actor==='u1'&&e.site==='s1')));
-run('Concesión de identidad por empresa no concede listado global',()=>{let id=doIt(O,'role.add',{name:'Identidad por empresa',grants:[{perm:'users:read',company:'pw'}]});let r=S.roles.at(-1);doIt(O,'user.add',{name:'Scoped',email:'scoped@demo.local',role:r.id});assert.deepEqual(M.visible(S,{user:S.users.at(-1).id}),['home'])});
+run('Las concesiones antiguas por empresa no abren listados globales',()=>{
+ const old=M.initial();
+ old.roles[0].grants=[{perm:'users:read',company:'pw'}];
+ assert.deepEqual(M.visible(old,L),['home']);
+ deny(O,'role.add',{name:'Identidad por empresa',grants:old.roles[0].grants},/global/);
+});
+run('Rol de operaciones: consultas por módulo y empresa sin permisos de escritura',()=>{
+ const id=doIt(O,'role.add',{name:'Control de operaciones',grants:[
+  {perm:'inventory:read',company:'*'},{perm:'orders:read',company:'pw'},{perm:'manufacturing:read',company:'*'}
+ ]});
+ doIt(O,'user.role',{id:L.user,role:id});
+ assert.deepEqual(M.visible(S,L),['home','orders','inventory','manufacturing']);
+ assert(M.permit(M.actor(S,L),'orders:read','pw'));
+ assert(!M.permit(M.actor(S,L),'orders:read','sc'));
+ deny(L,'stock.move',{...K,kind:'receipt',qty:1},/propietario/);
+ deny(L,'role.update',{id,name:'Más permisos',grants:[]},/propietario/);
+ doIt(O,'role.update',{id,name:'Solo catálogo',grants:[{perm:'catalog:read',company:'*'}]});
+ assert.deepEqual(M.visible(S,L),['home','catalog']);
+ deny(L,'product.add',{name:'Cambio'},/propietario/);
+});
+run('Un rol nuevo no puede sobrescribir un rol existente',()=>{
+ deny(O,'role.add',{id:'r1',name:'Otro rol',grants:[]},/identificador/);
+ deny(O,'role.add',{name:'  lectura de caja PW ',grants:[]},/nombre/);
+});
 console.log(`RESULTADO ${passed} aprobadas, ${failed} fallidas`);process.exitCode=failed?1:0;
