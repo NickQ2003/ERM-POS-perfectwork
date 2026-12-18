@@ -35,7 +35,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
 # --- Frontend de evaluación Canvas (predeterminado) ------------------------
 FROM python:3.12-slim AS canvas-build
 WORKDIR /canvas
-COPY canvas/build.py canvas/model.js canvas/app.js canvas/style.css ./
+COPY canvas/build.py canvas/model.js canvas/terms.js canvas/app.js canvas/style.css ./
 RUN python build.py
 
 FROM nginxinc/nginx-unprivileged:1.31.7-alpine AS canvas

@@ -113,8 +113,9 @@ function guideItems(host){
    ['Cambia de espacio','Usa Cambiar perfil para elegir otra cuenta o sede. Comprueba el perfil antes de trabajar.','.top [data-action=login]']
   ],
   catalog:detail?[
-   ['Revisa la ficha','Comprueba el nombre y la variante. Cada SKU tiene sus propios precios, saldos y ruta.',first],
-   ['Elige una sección','Usa Oferta comercial para precios, Existencias para saldos y Fabricación para configurar la ruta.','.tabs']
+   ['Producto compartido','El nombre, las imágenes y la descripción se aplican a todas las variantes. Usa los botones de información para consultar términos.','.product-head'],
+   ['Elige una variante',sku?'Selecciona una presentación por nombre o código. Revisa su SKU antes de cambiar precios o configurar la fabricación.':'Agrega la primera presentación y asígnale un código único para identificarla.','.variant-context'],
+   ...(sku?[['Consulta los detalles','Las tres tarjetas muestran las ofertas publicadas, las unidades disponibles y la ruta de la variante. Pulsa una para ver el detalle.','.variant-cards']]:[])
   ]:[
    ['Busca antes de crear','Escribe parte del nombre o del SKU para localizar un producto.','#filter'],
    ['Abre la ficha','Selecciona el nombre para revisar variantes y precios. Si no existe, usa Nuevo producto.',first]
@@ -190,7 +191,7 @@ function panel(title,body,actions=''){
  const key=page+':'+title,closed=folded.has(key);
  const area=workspaces[page]?.find(item=>item[3]===title.split(' · ')[0]);
  return `<section class="panel" ${area?`data-area="${area[0]}"`:''}><div class="panelhead">
-  <div><h2>${title}</h2>${note?`<small class="panel-note">${note}</small>`:''}</div>
+  <div><div class="term-line"><h2>${title}</h2>${terms.button(title.split(' · ')[0])}</div>${note?`<small class="panel-note">${note}</small>`:''}</div>
   <div class="actions">${actions}<button type="button" class="fold" data-fold="${esc(key)}" aria-expanded="${!closed}" aria-label="${closed?'Mostrar':'Minimizar'} ${title}">⌃</button></div>
  </div><div class="panel-content" ${closed?'hidden':''}>${body}</div></section>`
 }
@@ -233,9 +234,14 @@ function prepareLists(host){
   const table=list.querySelector('table');
   if(table){
    const headers=[...table.tHead.rows[0].cells].map(cell=>cell.textContent);
+   for(const header of table.tHead.rows[0].cells)header.insertAdjacentHTML('beforeend',terms.button(header.textContent));
    for(const row of table.tBodies[0].rows){
     if(row.hasAttribute('data-fab-empty'))continue;
-    [...row.cells].forEach((cell,i)=>cell.dataset.label=headers[i])
+    [...row.cells].forEach((cell,i)=>{
+     cell.dataset.label=headers[i];
+     const help=terms.button(headers[i]);
+     if(i&&help)cell.insertAdjacentHTML('afterbegin',`<span class="mobile-term">${help}</span>`)
+    })
    }
    if(table.tBodies[0].rows.length>perPage&&!list.closest('.fab-picker')&&!list.closest('.panel')?.querySelector('#filter')){
     const title=list.closest('.panel')?.querySelector('h2')?.textContent||headers[0];
@@ -289,14 +295,29 @@ const by=(xs,id)=>xs.find(x=>x.id===id), cname=id=>by(S.companies,id)?.name||id,
 const labels={home:'Centro de operaciones',catalog:'Catálogo',customers:'Clientes',orders:'Pedidos administrativos',inventory:'Inventario',manufacturing:'Fabricación',adminCash:'Caja administrativa',companies:'Empresas y sedes',identity:'Usuarios y roles',audit:'Auditoría',sale:'Nueva venta',posOrders:'Pedidos de sede',posCash:'Caja POS'};
 const icons={home:'M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h7v7h-7z',catalog:'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10',customers:'M4 21v-3a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v3M12 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8',orders:'M4 5h16v16H4zM8 3h8v5H8zM8 12h8m-8 4h8',inventory:'M3 12h8v9H3zm10 0h8v9h-8zM8 3h8v7H8z',manufacturing:'M3 3h7v7H3zm11 11h7v7h-7zM6 10v8h8',adminCash:'M3 6h18v14H3zM21 11h-6v5h6',companies:'M3 10l3-6h12l3 6M4 10h16v10H4zm6 10v-6h4v6',identity:'M12 3l8 3v6c0 5-5 8-8 10-3-2-8-5-8-10V6zM8 12l3 3 5-6',audit:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 4v5l4 2',sale:'M3 4h3l3 11h10l3-8H7M10 20h.1M18 20h.1',posOrders:'M4 4h16v16H4zM8 9h8m-8 5h8',posCash:'M3 6h18v14H3zM21 11h-6v5h6',menu:'M3 6h18M3 12h18M3 18h18',plus:'M12 4v16M4 12h16',search:'M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm5 12 6 6',arrow:'M5 12h14m-6-6 6 6-6 6'};const icon=k=>`<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[k]||icons.catalog}"/></svg>`;
 const actor=()=>M.actor(S,session),can=(p,c)=>M.permit(actor(),p,c),owner=()=>actor().owner,site=()=>actor().site,allowed=()=>M.visible(S,session),companies=()=>S.companies.filter(c=>context==='*'||c.id===context),cashCompanies=()=>S.companies.filter(c=>can('cash:read',c.id)&&(context==='*'||context===c.id));
-const btn=(t,a,id='',cls='',disabled=false)=>`<button type="button" class="${cls}" data-action="${a}" data-id="${esc(id)}" ${disabled?'disabled':''}>${t}</button>`,link=(t,a,id='')=>btn(t,a,id,'link'),tag=(t,c='')=>`<span class="badge ${c}">${esc(t)}</span>`,table=(heads,rows)=>rows.length?`<div class="tablewrap"><table><thead><tr>${heads.map(h=>`<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:empty('Sin registros','Aún no hay elementos en este contexto.'),empty=(title,msg)=>`<div class="empty">${icon('catalog')}<h3>${title}</h3><p>${msg}</p></div>`,metric=(t,v,sub,i)=>`<div class="card"><div class="row"><span class="muted">${t}</span><span class="metricicon">${icon(i)}</span></div><div class="metric">${v}</div><small>${sub}</small></div>`,grid=c=>`<div class="grid">${c}</div>`,info=t=>`<div class="notice info">${t}</div>`,warn=t=>`<div class="notice">${t}</div>`;
-const options=(xs,v)=>xs.map(([id,n])=>`<option value="${esc(id)}" ${String(id)===String(v)?'selected':''}>${esc(n)}</option>`).join(''),opts=xs=>xs.map(x=>[x.id,x.name]),vopts=()=>M.variants(S).map(v=>[v.sku,v.product.name+' · '+v.name+' · '+v.sku]),field=(label,name,value='',type='text',required=true,extra='')=>`<label class="field"><span>${label}</span><input name="${name}" type="${type}" value="${esc(value)}" ${required?'required':''} ${extra}></label>`,sel=(label,name,xs,v)=>`<label class="field"><span>${label}</span><select name="${name}">${options(xs,v)}</select></label>`,area=(label,name,value='')=>`<label class="field full"><span>${label}</span><textarea name="${name}" rows="3">${esc(value)}</textarea></label>`,check=(label,name,value)=>`<label class="checkline"><input type="checkbox" name="${name}" ${value?'checked':''}>${esc(label)}</label>`,form=h=>`<div class="form">${h}</div>`;
+const btn=(t,a,id='',cls='',disabled=false)=>`<button type="button" class="${cls}" data-action="${a}" data-id="${esc(id)}" ${disabled?'disabled':''}>${t}</button>`,link=(t,a,id='')=>btn(t,a,id,'link'),tag=(t,c='')=>`<span class="badge ${c}">${esc(t)}</span>`,table=(heads,rows)=>rows.length?`<div class="tablewrap"><table><thead><tr>${heads.map(h=>`<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:empty('Sin registros','Aún no hay elementos en este contexto.'),empty=(title,msg)=>`<div class="empty">${icon('catalog')}<h3>${title}</h3><p>${msg}</p></div>`,metric=(t,v,sub,i)=>`<div class="card"><div class="row"><span class="muted term-line">${t}${terms.button(t)}</span><span class="metricicon">${icon(i)}</span></div><div class="metric">${v}</div><small>${sub}</small></div>`,grid=c=>`<div class="grid">${c}</div>`,info=t=>`<div class="notice info">${t}</div>`,warn=t=>`<div class="notice">${t}</div>`;
+const options=(xs,v)=>xs.map(([id,n])=>`<option value="${esc(id)}" ${String(id)===String(v)?'selected':''}>${esc(n)}</option>`).join(''),opts=xs=>xs.map(x=>[x.id,x.name]),vopts=()=>M.variants(S).map(v=>[v.sku,v.product.name+' · '+v.name+' · '+v.sku]);
+let controlId=0;
+function labeledControl(label,control){
+ const id='control-'+(++controlId);
+ return `<div class="field"><div class="term-line"><label for="${id}">${label}</label>${terms.button(label)}</div>${control(id)}</div>`
+}
+const field=(label,name,value='',type='text',required=true,extra='')=>labeledControl(label,id=>
+ `<input id="${id}" name="${name}" type="${type}" value="${esc(value)}" ${required?'required':''} ${extra}>`);
+const sel=(label,name,xs,v)=>labeledControl(label,id=>`<select id="${id}" name="${name}">${options(xs,v)}</select>`);
+const area=(label,name,value='')=>`<label class="field full"><span>${label}</span><textarea name="${name}" rows="3">${esc(value)}</textarea></label>`,check=(label,name,value)=>`<label class="checkline"><input type="checkbox" name="${name}" ${value?'checked':''}>${esc(label)}</label>`,form=h=>`<div class="form">${h}</div>`;
 function commit(a,d={},message='Cambios guardados.'){let out=M.apply(S,session,a,d);S=out.state;try{localStorage.setItem('perfectwork-demo-v2',JSON.stringify(S))}catch{notice={error:true,text:'Cambios guardados en memoria; almacenamiento local lleno o no disponible.'}}if(!notice?.error)notice={text:message};return out.result}
 function modal(title,html,fn,submit='Guardar'){dialog.innerHTML=`<form id="modalForm"><div class="modalhead"><h2>${title}</h2><button type="button" class="small" data-guide-start aria-expanded="false">Guía</button><button type="button" data-close aria-label="Cerrar">×</button></div><div class="modalbody"><div id="modalError" role="alert"></div>${html}</div><div class="modalfoot"><button type="button" data-close>Cancelar</button><button type="submit" class="primary">${submit}</button></div></form>`;modalHandler=fn;dialog.showModal()}
 function edit(title,html,action,transform=d=>d,msg){modal(title,form(html),d=>commit(action,transform(d),msg))}
 function confirm(title,desc,action,data){modal(title,`<p>${desc}</p>`,()=>commit(action,data),'Confirmar')}
-function go(p){if(!allowed().includes(p))return;page=p;pane='';guideStep=null;detail=null;filter='';notice=null;menuOpen=false;render();window.scrollTo(0,0)}
-function showProduct(id,s=null,t='Oferta comercial'){page='catalog';detail=id;sku=s||by(S.products,id)?.variants[0]?.sku||null;tab=t;render()}
+function go(p,section=''){if(!allowed().includes(p))return;page=p;pane=section;guideStep=null;detail=null;filter='';notice=null;menuOpen=false;render();window.scrollTo(0,0)}
+function showProduct(id,s=null,t='Oferta comercial'){
+ const variants=by(S.products,id).variants;
+ page='catalog';detail=id;guideStep=null;
+ sku=s||variants.find(v=>v.active)?.sku||variants[0]?.sku||null;
+ tab=sku?t:'Datos';
+ render();window.scrollTo(0,0)
+}
 function scopeKeys(){return stockScope}const status=o=>o.delivered?tag('Entregado'):o.status==='draft'?tag('Borrador','neutral'):tag('Confirmado');const paid=o=>(o.payments||[]).reduce((n,p)=>n+p.amount,0);const balance=o=>o.total-paid(o);
  function taskCard(title,description,page){return `<button type="button" class="task-card" data-action="nav" data-id="${page}"><span class="profile-icon">${icon(page)}</span><span><strong>${title}</strong><small>${description}</small></span>${icon('arrow')}</button>`}
  function dashboard(){let a=actor();if(a.site){
@@ -310,17 +331,107 @@ function scopeKeys(){return stockScope}const status=o=>o.delivered?tag('Entregad
 let cs=companies(),os=S.orders.filter(o=>!o.site&&cs.some(c=>c.id===o.company)),vs=M.variants(S).filter(v=>v.active&&v.product.active),issues=vs.filter(v=>v.product.type==='sellable'&&S.offers.some(o=>o.sku===v.sku&&cs.some(c=>c.id===o.company)&&o.published&&(M.currentPrices(o).length!==1||M.currentPrices(o)[0].amount<=0)));
  return panel('¿Qué quieres hacer?',`<div class="task-grid">${taskCard('Gestionar productos','Crea productos, variantes y precios.','catalog')}${taskCard('Revisar inventario','Consulta existencias o registra movimientos.','inventory')}${taskCard('Configurar fabricación','Diseña etapas y rutas o calcula materiales.','manufacturing')}</div>`)
   +grid(metric('Empresas en contexto',cs.length,'Según el selector superior','companies')+metric('Pedidos en borrador',os.length,'Sin reserva ni cobro','orders')+metric('SKU activos',vs.length,'Catálogo compartido','catalog')+metric('Precios a revisar',issues.length,'En ofertas publicadas','audit'))
-  +panel('Precios que requieren atención',issues.length?issues.map(v=>`<div class="item row"><div><b>${esc(v.product.name)}</b><small> · ${esc(v.sku)}</small></div>${btn('Revisar oferta','product',v.product.id,'small')}</div>`).join(''):info('No hay conflictos de precios en las ofertas publicadas del contexto.'))
+  +panel('Precios que requieren atención',issues.length?issues.map(v=>`<div class="item row"><div><b>${esc(v.product.name)}</b><small> · ${esc(v.sku)}</small></div>${btn('Revisar oferta','product.sku',v.sku,'small')}</div>`).join(''):info('No hay conflictos de precios en las ofertas publicadas del contexto.'))
  }
 function offerStatus(o){let ps=M.currentPrices(o);return !o?.published?tag('No publicado','neutral'):ps.length!==1?tag(ps.length?'Precios solapados':'Sin precio','warn'):ps[0].amount<=0?tag('Precio cero','warn'):tag('Precio válido')}
-function catalog(){if(!detail){let ps=S.products.filter(p=>searchText(p.name+' '+p.variants.map(v=>v.sku).join(' ')).includes(searchText(filter)));return panel('Productos compartidos',`<div class="row" style="margin-bottom:14px"><input id="filter" placeholder="Buscar producto o SKU" aria-label="Buscar producto o SKU" value="${esc(filter)}"><span class="muted">${ps.length} productos · catálogo global</span></div>`+table(['Producto','Tipo','Variantes','Estado','Acciones'],ps.map(p=>[`<div class="left"><span class="productglyph">${icon('catalog')}</span><div>${link(esc(p.name),'product',p.id)}<br><small>${esc(p.desc)}</small></div></div>`,types[p.type],p.variants.length,tag(p.active?'Activo':'Dado de baja',p.active?'':'neutral'),btn('Abrir ficha','product',p.id,'small')])) ,btn('Definiciones','definitions')+btn('+ Nuevo producto','product.add','','primary'))}
-let p=by(S.products,detail),v=p.variants.find(v=>v.sku===sku);return `<div class="row" style="margin-bottom:12px">${link('← Volver al catálogo','backCatalog')}<span class="scope">Ficha global</span></div>`+panel(esc(p.name),`<div class="row"><div><p>${esc(p.desc)}</p><div class="tagrow">${tag(types[p.type],'neutral')}${tag(p.active?'Activo':'Dado de baja',p.active?'':'neutral')}</div></div>${p.active?btn('Editar datos','product.edit',p.id):''}</div><div class="divider"></div><div class="row">${recordPicker('Variante','catalogSku',p.variants.map(v=>[v.sku,v.sku+' · '+v.name]),sku)}${p.active?btn('+ Variante','variant.add',p.id):''}</div><div class="tabs" role="navigation" aria-label="Ficha del producto">${['Datos','Variantes','Oferta comercial','Imágenes','Existencias','Fabricación'].map(t=>btn(t,'tab',t,t===tab?'active':'')).join('')}</div>${catalogTab(p,v)}`)}
-function catalogTab(p,v){if(tab==='Datos')return `<h3>Categorías</h3><p>${p.categoryIds.map(id=>tag(by(S.categories,id)?.name||id,'neutral')).join(' ')||'Sin categorías'}</p>${p.active?`<div class="divider"></div>${btn('Dar de baja producto','product.disable',p.id,'danger')}`:''}`;
-if(tab==='Variantes')return table(['SKU','Nombre','Estado','Acciones'],p.variants.map(v=>[esc(v.sku),esc(v.name),tag(v.active?'Activo':'Dado de baja',v.active?'':'neutral'),v.active?btn('Dar de baja','variant.disable',v.sku,'small danger'):'—']));
-if(tab==='Imágenes')return `<div class="grid imagegrid">${p.images.map(i=>`<div class="card"><img alt="${esc(i.name)}" src="${esc(i.url)}"><p>${esc(i.name)}</p>${btn('Retirar','image.remove',i.id,'small danger')}</div>`).join('')}</div>${p.images.length?'':empty('Sin imágenes','Carga una imagen privada para la ficha local.')}${p.active?btn('Añadir imagen','image.add',p.id,'primary'):''}`;
-if(!v)return empty('Crea una variante','La oferta, el inventario y la fabricación se configuran por SKU.');if(tab==='Oferta comercial')return `<p class="muted">${esc(v.sku)} · Precio y publicación son independientes; los importes tienen vigencia.</p><div class="divider"></div>${table(['Empresa','Canal','Precio vigente','Estado comercial','Acciones'],companies().flatMap(c=>[channel(c.id),'pos'].map(ch=>{let o=M.offer(S,v.sku,c.id,ch),ps=M.currentPrices(o);return [esc(c.name),channelName(ch),ps.length===1?money(ps[0].amount):'—',offerStatus(o),p.active&&v.active?btn('Precios','price.history',c.id+'|'+ch,'small')+' '+btn(o?.published?'Retirar':'Publicar','publication',c.id+'|'+ch,'small'):'—']})))}${info('El precio histórico no se sobrescribe. Si hay vigencias simultáneas, cotizar queda bloqueado.')}`;
-if(tab==='Existencias')return table(['Titular','Ubicación','Físico','Reservado','Disponible'],S.owners.flatMap(o=>S.locations.map(l=>{let b=M.balance(S,{owner:o.id,loc:l.id,sku:v.sku});return [esc(o.name),esc(l.name),fmt(b.physical),fmt(b.reserved),fmt(b.available)]})))+info('La empresa activa no cambia el saldo físico.')+btn('Ver Kardex','inventory.sku',v.sku);
-let r=M.route(S,p.id,v.sku),b=S.boms.find(b=>b.sku===v.sku);return `<div class="row"><div><h3>Ruta de fabricación</h3><p>${r.record?tag(r.inherited?'Hereda ruta base':'Ruta propia'):tag('Sin ruta','neutral')}</p></div>${btn('Configurar ruta','fabricate',v.sku)}</div>${r.record?flowView(r.record.versions.at(-1)):''}<div class="divider"><\/div><div class="row"><div><h3>Receta BOM</h3><p>${b?'Versión '+b.versions.at(-1).n:'Sin receta'}</p></div>${btn('Configurar materiales','fabricate',v.sku)}</div>${warn('Configuración solamente. No hay órdenes de taller ejecutables.')}`}
+function productHeader(p){
+ const categories=p.categoryIds.map(id=>by(S.categories,id)?.name).filter(Boolean);
+ return `<header class="pagehead product-head">
+  ${link('← Volver al catálogo','backCatalog')}
+  <div class="row"><div class="product-title">
+   <span class="productglyph">${icon('catalog')}</span>
+   <div><div class="term-line"><span class="eyebrow">Producto compartido</span>${terms.button('Producto')}</div>
+   <h1>${esc(p.name)}</h1></div>
+  </div>${p.active?btn('Editar producto','product.edit',p.id):''}</div>
+  <p>${esc(p.desc||'Sin descripción')}</p>
+  <div class="row"><div class="tagrow">${tag(p.active?'Activo':'Dado de baja')}${tag(types[p.type],'neutral')}${categories.map(name=>tag(name,'neutral')).join('')}</div>
+  <nav aria-label="Datos del producto" class="product-actions">
+   ${[['Datos','Datos generales'],['Variantes',`Variantes (${p.variants.length})`],['Imágenes',`Imágenes (${p.images.length})`]].map(([id,title])=>`<button type="button" class="small" data-action="tab" data-id="${id}" aria-pressed="${tab===id}">${title}</button>`).join('')}
+  </nav></div>
+ </header>`
+}
+function productSheet(p){
+ const v=p.variants.find(item=>item.sku===sku);
+ const route=v?M.route(S,p.id,v.sku):null;
+ const recipe=S.boms.find(b=>b.sku===sku)?.versions.at(-1);
+ const balances=v?S.owners.flatMap(owner=>S.locations.map(loc=>({
+  owner,loc,...M.balance(S,{owner:owner.id,loc:loc.id,sku})
+ }))):[];
+ const offers=v?companies().flatMap(company=>[channel(company.id),'pos'].map(ch=>{
+  const offer=M.offer(S,sku,company.id,ch);
+  return {company,ch,offer,prices:M.currentPrices(offer)}
+ })):[];
+ const published=offers.filter(o=>o.offer?.published).length;
+ const available=balances.reduce((n,b)=>n+b.available,0);
+ const routeName=!route?.record?'Sin ruta':route.inherited?'Ruta base compartida':'Ruta propia';
+ const cards=[
+  ['Oferta comercial','adminCash',`${published} de ${offers.length} ofertas publicadas`],
+  ['Existencias','inventory',`${fmt(available)} disponibles en total`],
+  ['Fabricación','manufacturing',`${routeName} · ${recipe?'Con receta':'Sin receta'}`]
+ ];
+ const general=!cards.some(([name])=>name===tab);
+ return `<div class="product-sheet">
+  ${general?panel(tab,productData(p),v?btn('Volver a la variante','tab','Oferta comercial','small'):''):''}
+  <section class="variant-context" aria-label="Presentación seleccionada">
+   <div class="variant-picker"><div class="term-line"><h2>Variante</h2>${terms.button('Variante')}</div>
+    ${v?recordPicker('Variante','catalogSku',p.variants.map(item=>[item.sku,item.name+' · '+item.sku]),sku,v.name):'<p>Este producto aún no tiene variantes.</p>'}
+   </div>
+   ${v?`<div class="sku-code"><div class="term-line"><b>SKU</b>${terms.button('SKU')}</div><code>${esc(sku)}</code> ${!v.active?tag('Inactiva','warn'):''}</div>`:''}
+   ${p.active?btn('+ Variante','variant.add',p.id,v?'':'primary'):''}
+   <small class="panel-note">${v?'Al cambiar la variante se actualizan las tres tarjetas. El producto sigue siendo el mismo.':'Crea la primera presentación para configurar su precio, inventario y fabricación.'}</small>
+  </section>
+  ${v?`<nav class="variant-cards" aria-label="Información de la variante">
+   ${cards.map(([name,glyph,value])=>`<button type="button" data-action="tab" data-id="${name}" aria-pressed="${name===tab}">
+    ${icon(glyph)}<span><strong>${name}</strong><small>${value}</small></span></button>`).join('')}
+  </nav>`:''}
+  ${general||!v?'':variantDetails(p,v,offers,balances,route,routeName,recipe)}
+ </div>`
+}
+function productData(p){
+ if(tab==='Datos')return `<p class="panel-note">Estos datos son comunes a todas las variantes del producto.</p>
+  <dl class="product-facts">
+   <div><dt>Tipo de producto ${terms.button('Tipo de producto')}</dt><dd>${esc(types[p.type])}</dd></div>
+   <div><dt>Categorías ${terms.button('Categoría')}</dt><dd>${p.categoryIds.map(id=>esc(by(S.categories,id)?.name||id)).join(', ')||'Sin categorías'}</dd></div>
+   <div><dt>Variantes activas ${terms.button('Variante')}</dt><dd>${p.variants.filter(v=>v.active).length} de ${p.variants.length}</dd></div>
+  </dl>
+  ${p.active?`<details class="fab-details"><summary>Dar de baja el producto</summary><p>Se retirarán todas sus variantes y publicaciones. El historial y las existencias se conservan.</p>${btn('Dar de baja producto','product.disable',p.id,'danger')}</details>`:''}`;
+ if(tab==='Variantes')return table(['Variante','SKU','Estado','Acciones'],p.variants.map(item=>[
+  esc(item.name),esc(item.sku),tag(item.active?'Activa':'Inactiva'),
+  `<div class="actions">${btn('Ver detalle','product.sku',item.sku,'small')}${item.active?btn('Dar de baja','variant.disable',item.sku,'small danger'):''}</div>`
+ ]));
+ return `<div class="grid imagegrid">${p.images.map(i=>`<div class="card"><img alt="${esc(i.name)}" src="${esc(i.url)}"><p>${esc(i.name)}</p>${btn('Retirar','image.remove',i.id,'small danger')}</div>`).join('')}</div>
+  ${p.images.length?'':empty('Sin imágenes','Carga una imagen para todas las variantes de este producto.')}${p.active?btn('Añadir imagen','image.add',p.id,'primary'):''}`
+}
+function variantDetails(p,v,offers,balances,route,routeName,recipe){
+ const editable=p.active&&v.active;
+ if(tab==='Oferta comercial'){
+  const rows=offers.map(({company,ch,offer,prices})=>{
+   const key=company.id+'|'+ch;
+   return [esc(company.name),channelName(ch),prices.length===1?`<b>${money(prices[0].amount)}</b>`:'—',offerStatus(offer),
+    editable?`<div class="offer-actions">${btn('Precios','price.history',key,'small')}${btn(offer?.published?'Retirar':'Publicar','publication',key,'small')}</div>`:'—']
+  });
+  return panel(tab,`<small class="panel-note">Cada fila corresponde a una empresa y un canal. Define un precio vigente y publica la variante para ofrecerla allí.</small>`
+   +table(['Empresa','Canal','Precio vigente','Estado comercial','Acciones'],rows)
+   +(offers.some(o=>o.prices.length>1)?warn('Hay precios con fechas superpuestas. Revisa sus vigencias antes de cotizar.'):''))
+ }
+ if(tab==='Existencias')return panel(tab,`<small class="panel-note">El disponible es el físico menos lo reservado. Abre el Kardex de una ubicación para revisar sus movimientos.</small>`
+  +table(['Titular','Ubicación','Físico','Reservado','Disponible','Movimientos'],balances.map(({owner,loc,physical,reserved,available})=>[
+   esc(owner.name),esc(loc.name),fmt(physical),fmt(reserved),`<b>${fmt(available)}</b>`,
+   btn('Ver Kardex','inventory.sku',JSON.stringify([owner.id,loc.id]),'small')
+  ])));
+ const processes=route.record?.versions.at(-1).processes.filter(pr=>pr.enabled)||[];
+ return `<section class="production-pair">
+  ${panel('Ruta de fabricación',`<small class="panel-note">Cómo se fabrica esta variante</small><b>${routeName}</b>
+   <p>${processes.map(pr=>esc(by(S.templates,pr.template).name)).join(' → ')||'Sin procesos activos'}</p>
+   ${editable?btn('Configurar ruta','fabricate',sku):''}`)}
+  ${panel('Receta BOM',`<small class="panel-note">Qué materiales necesita una unidad</small><b>${recipe?'Versión '+recipe.n:'Sin receta'}</b>
+   <p>${recipe?recipe.components.map(c=>`${fmt(c.qty)} ${esc(c.unit)} · ${esc(vname(c.sku))}`).join('<br>'):'No hay insumos definidos.'}</p>
+   ${editable?btn('Configurar materiales','materials',sku):''}`)}
+ </section>`
+}
+function catalog(){if(!detail){let ps=S.products.filter(p=>searchText(p.name+' '+p.variants.map(v=>v.sku+' '+v.name).join(' ')).includes(searchText(filter)));return panel('Productos compartidos',`<div class="row" style="margin-bottom:14px"><input id="filter" placeholder="Buscar producto o SKU" aria-label="Buscar producto o SKU" value="${esc(filter)}"><span class="term-line muted">${ps.length} productos · Buscar por SKU ${terms.button('SKU')}</span></div>`+table(['Producto','Tipo','Variantes','Estado','Acciones'],ps.map(p=>[`<div class="left"><span class="productglyph">${icon('catalog')}</span><div>${link(esc(p.name),'product',p.id)}<br><small>${esc(p.desc)}</small></div></div>`,types[p.type],p.variants.length,tag(p.active?'Activo':'Dado de baja',p.active?'':'neutral'),btn('Abrir ficha','product',p.id,'small')])) ,btn('Definiciones','definitions')+btn('+ Nuevo producto','product.add','','primary'))}
+ return productSheet(by(S.products,detail))
+}
 function customers(){let xs=S.customers.filter(c=>searchText(c.name).includes(searchText(filter)));return panel('Directorio global',`<input id="filter" aria-label="Buscar cliente" placeholder="Buscar cliente" value="${esc(filter)}" style="margin-bottom:14px">`+table(['Cliente','Estado','Acciones'],xs.map(c=>[esc(c.name),tag(c.active?'Activo':'Dado de baja',c.active?'':'neutral'),c.active?btn('Editar','customer.edit',c.id,'small')+' '+btn('Dar de baja','customer.disable',c.id,'small danger'):'—'])),btn('+ Nuevo cliente','customer.add','','primary'))}
 function orders(){let xs=S.orders.filter(o=>!o.site&&companies().some(c=>c.id===o.company));return panel('Borradores de consola',table(['Pedido','Empresa','Canal','Cliente','Líneas','Acciones'],xs.map(o=>[esc(o.id),esc(cname(o.company)),channelName(o.channel),esc(by(S.customers,o.customer)?.name||'Sin cliente'),o.items.length,btn('Abrir','adminOrder',o.id,'small')]))+info('Los borradores no reservan stock, no fijan precios y no cobran. Un borrador de canal POS no pertenece a una sede.'),btn('+ Nuevo borrador','adminDraft','','primary'))}
 function inventory(){let k=stockScope,b=M.balance(S,k),rs=S.reservations.filter(r=>r.owner===k.owner&&r.loc===k.loc&&r.sku===k.sku),ms=S.moves.filter(m=>m.owner===k.owner&&m.loc===k.loc&&m.sku===k.sku).slice().reverse();return panel('Ámbito de inventario',form(sel('Titular','stockOwner',opts(S.owners),k.owner)+sel('Ubicación','stockLoc',opts(S.locations),k.loc)+recordPicker('SKU','stockSku',vopts(),k.sku))+`<p class="muted">${esc(vname(k.sku))}</p>`)+grid(metric('Físico',fmt(b.physical),'Existencias reales','inventory')+metric('Reservado',fmt(b.reserved),'Reservas activas','orders')+metric('Disponible',fmt(b.available),'Físico menos reservado','catalog'))+panel('Acciones de inventario',`<div class="actions">${btn('Registrar movimiento','movement','','primary')}${btn('Crear reserva manual','reserve')}</div>`+info('Las reservas de pedidos se gestionan desde la venta. Aquí solo puedes liberar reservas manuales.'))+panel('Reservas',table(['Referencia','Cantidad','Origen','Estado','Acción'],rs.map(r=>[esc(r.ref),fmt(r.qty),r.origin==='manual'?'Manual':'Pedido',tag(({active:'Activa',released:'Liberada',consumed:'Consumida'})[r.status],r.status==='active'?'':'neutral'),r.status==='active'&&r.origin==='manual'?btn('Liberar','release',r.id,'small'):'—'])))+panel('Kardex',table(['Fecha','Movimiento','Motivo','Saldo físico'],ms.map(m=>[date(m.date),(m.delta>0?'+':'')+fmt(m.delta),esc(m.reason),fmt(m.physical)])))}
@@ -328,19 +439,19 @@ function inventory(){let k=stockScope,b=M.balance(S,k),rs=S.reservations.filter(
  const archivedLabel=template=>template.archived?tag('Fuera de la biblioteca','neutral'):'';
  const fabricationFilters={};
  const searchText=value=>String(value).normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().trim();
- function recordPicker(label,field,options,selected){
+ function recordPicker(label,field,options,selected,caption){
   if(!options.length)return '<small>Sin opciones disponibles</small>';
   const name=options.find(([id])=>id===selected)?.[1]??selected;
   const rows=options.map(([id,name])=>({id,name,cells:[esc(name)]}));
   return `<details class="record" data-record="${field}">
-   <summary>${label}: <strong>${esc(name)}</strong></summary>
+   <summary>${caption?'':label+': '}<strong>${esc(caption||name)}</strong>${caption?'<span>Cambiar</span>':''}</summary>
    <input type="hidden" name="${field}" value="${esc(selected)}">
    ${fabricationTable({title:label,columns:[label],rows,selected,search:'Buscar '+label.toLowerCase()})}
   </details>`
  }
  document.addEventListener('click',event=>{
   const row=event.target.closest('[data-search-value]');
-  if(!row)return;
+  if(!row||event.target.closest('[data-term]'))return;
   const choice=row.querySelector('[data-fab-choice]');
   if(!event.target.closest('button')){choice.click();return}
   const record=choice.closest('[data-record]');
@@ -348,7 +459,7 @@ function inventory(){let k=stockScope,b=M.balance(S,k),rs=S.reservations.filter(
   const field=record.dataset.record,id=choice.dataset.id;
   if(field==='stockSku'||field==='catalogSku'){
    if(field==='stockSku')stockScope.sku=id;
-   else sku=id;
+   else{sku=id;if(['Variantes','Imágenes','Datos'].includes(tab))tab='Oferta comercial'}
    render();
    root.querySelector(`[data-record="${field}"] summary`).focus();
    return
@@ -467,7 +578,8 @@ function inventory(){let k=stockScope,b=M.balance(S,k),rs=S.reservations.filter(
     const route=M.route(S,p.id,variant.sku);
     return {id:variant.sku,name:variant.name,search:variant.name+' '+variant.sku,cells:[esc(variant.name),esc(variant.sku),!route.record?'Sin ruta':route.inherited?'Hereda ruta base':'Ruta propia']}
    })]});
-  return `<div class="route-bar"><div><small>Ruta seleccionada</small><strong>${esc(p.name)} · ${esc(sk||'Ruta base')}</strong></div>${btn('Editar ruta en canvas','canvas.route','','primary')}</div>`
+  return `<div class="route-bar"><div><small class="term-line">Ruta seleccionada ${terms.button('Ruta')}</small><strong>${esc(p.name)} · ${esc(sk?variants.find(v=>v.sku===sk).name:'Ruta base')}</strong>
+   ${sk?`<small>SKU: ${esc(sk)} ${terms.button('SKU')}</small>`:''}</div>${btn('Editar ruta en canvas','canvas.route','','primary')}</div>`
    +panel('Productos y variantes',`<div class="fab-scope"><div><h3>Productos</h3>${productTable}</div><div><h3>Ruta base y variantes</h3>${scopeTable}</div></div>`)
    +processLibrary(templates,t,relation)
    +panel('Ruta de producto',`<div class="item row"><strong>${esc(p.name)} · ${esc(sk||'Ruta base')}</strong><div>${tag(!r.record?'Sin ruta':r.inherited?'Hereda ruta base':sk?'Ruta propia':'Ruta base','neutral')} ${rev?' · Revisión '+rev.n:''}</div></div>`
@@ -542,6 +654,7 @@ function posOrders(){let a=site(),xs=S.orders.filter(o=>o.site===a.id);return pa
 function posCash(){let a=site(),c=M.openCash(S,a.id);return grid(metric('Estado de caja',c?'Abierta':'Cerrada','Sede '+a.name,'posCash')+metric('Fondo',money(c?.opening),'Declarado al abrir','adminCash')+metric('Abonos del turno',money(c?.income),'Efectivo ficticio','orders'))+panel(c?'Cierre de caja':'Apertura de caja',c?`<div class="row"><div><small>Efectivo esperado</small><div class="metric">${money(c.opening+c.income)}</div></div>${btn('Declarar cierre','posCash.close','','primary')}</div>`:`<p>Declara el fondo de inicio de turno.</p>${btn('Abrir caja','posCash.open','','primary')}`)+panel('Historial de la sede',table(['Sesión','Fondo','Abonos','Esperado','Declarado','Diferencia'],S.posCash.filter(c=>c.site===a.id).slice().reverse().map(c=>[esc(c.id)+'<br><small>'+date(c.start)+'</small>',money(c.opening),money(c.income),money(c.opening+c.income),money(c.closing),money(c.difference)])))}
 const views={home:dashboard,catalog,customers,orders,inventory,manufacturing,adminCash,companies:companySettings,identity,audit,sale:posSale,posOrders,posCash};const desc={home:'Visibilidad y acciones según tu contexto de trabajo.',catalog:'Productos compartidos, variantes y ofertas independientes.',customers:'Directorio global de clientes.',orders:'Preparación comercial sin afectar existencias ni caja.',inventory:'Control físico, reservas y movimientos por origen.',manufacturing:'Configura rutas y calcula materiales. La demo no ejecuta órdenes ni mueve inventario.',adminCash:'Aperturas y cierres declarativos por empresa.',companies:'Estructura organizativa y origen del stock.',identity:'Acceso efectivo y asignaciones independientes por sede.',audit:'Trazabilidad de cambios de la simulación.',sale:'Prepara, cotiza y confirma una venta de stock.',posOrders:'Retoma pedidos y gestiona pagos y entregas de esta sede.',posCash:'Control del efectivo de tu sede.'};
  function render(){
+  terms.close();
   if(!session){renderLogin();return}
   let a;
   try{a=actor()}catch{endSession();renderLogin();return}
@@ -571,7 +684,7 @@ const views={home:dashboard,catalog,customers,orders,inventory,manufacturing,adm
     </header>
     <div class="work">
      <div class="demo-strip"><span>Demo · Datos ficticios</span><div class="actions"><button type="button" class="small" data-notes>Ocultar descripciones</button>${btn('Guía rápida','help','','small')}${a.owner?btn('Reiniciar demo','reset','','small'):''}</div></div>
-     <div class="pagehead"><div><div class="eyebrow">${a.site?'Punto de venta / '+esc(cname(a.site.company)):a.owner?(context==='*'?'Administración global':esc(cname(context))):'Consola de consulta'}</div><h1>${labels[page]}</h1><p class="muted panel-note">${subtitle}</p></div>${scope}</div>
+     ${page==='catalog'&&detail?productHeader(by(S.products,detail)):`<div class="pagehead"><div><div class="eyebrow">${a.site?'Punto de venta / '+esc(cname(a.site.company)):a.owner?(context==='*'?'Administración global':esc(cname(context))):'Consola de consulta'}</div><h1>${labels[page]}</h1><p class="muted panel-note">${subtitle}</p></div>${scope}</div>`}
      ${notice?`<div role="status" class="notice ${notice.error?'error':'info'}">${esc(notice.text)} <button type="button" data-action="dismiss" class="small" aria-label="Cerrar aviso">×</button></div>`:''}
      ${views[page]()}<footer class="foot">PerfectWork · Supercupos · Cambios guardados en este navegador.</footer>
     </div>
@@ -678,7 +791,7 @@ function saveDraft(){let items=cart.map(i=>({...i}));if(draftId){let old=by(S.or
  function login(){
   modal('Cambiar perfil de demo','<p class="muted">Selecciona un perfil para completar la cuenta y el espacio. No necesitas contraseña.</p>'+loginContent('all',session),d=>startSession(d.loginUser,d.loginSite),'Ingresar a la demo')
  }
-function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company,ch);modal('Precios · '+esc(cname(company))+' / '+channelName(ch),table(['Monto','Desde','Hasta'],(o?.prices||[]).map(p=>[money(p.amount),date(p.from),date(p.to)]))+`<div class="divider"></div><h3>Registrar una nueva vigencia</h3>${form(field('Precio COP','amount','','number',true,'min="0" step="0.01"')+field('Válido desde (opcional)','from','','datetime-local',false)+field('Válido hasta (opcional)','to','','datetime-local',false))}${warn('El alta conserva el historial. Una vigencia que se solapa con otra bloqueará la cotización.')}`,d=>commit('price.add',{sku,company,channel:ch,...d}),'Registrar precio')}
+function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company,ch);modal('Precios · '+esc(cname(company))+' / '+channelName(ch),`<p><b>${esc(vname(sku))}</b> · ${esc(sku)}</p>`+table(['Monto','Desde','Hasta'],(o?.prices||[]).map(p=>[money(p.amount),date(p.from),date(p.to)]))+`<div class="divider"></div><h3>Registrar una nueva vigencia</h3>${form(field('Precio COP','amount','','number',true,'min="0" step="0.01"')+field('Válido desde (opcional)','from','','datetime-local',false)+field('Válido hasta (opcional)','to','','datetime-local',false))}${warn('El alta conserva el historial. Una vigencia que se solapa con otra bloqueará la cotización.')}`,d=>commit('price.add',{sku,company,channel:ch,...d}),'Registrar precio')}
  function stageGroups(version){
   return version.groups??version.steps.map(step=>({name:step.name,keys:[step.key]}))
  }
@@ -1057,7 +1170,26 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
  case 'logout':endSession();break;
  case 'help':showGuide(root,guideStep===null?Math.max(0,workspacePages().findIndex(item=>item[0]===pane)):null,true);return;
  case 'reset':if(!owner())return;modal('Reiniciar demo','<p>Se perderán los cambios locales y se recuperarán los datos iniciales.</p>',()=>{S=M.initial();try{localStorage.removeItem('perfectwork-demo-v2')}catch{}startSession('u0',null)},'Reiniciar');return;
-case 'product':showProduct(id);return;case 'backCatalog':detail=null;sku=null;break;case 'tab':tab=id;break;case 'inventory.sku':stockScope.sku=id;go('inventory');return;case 'fabricate':fabrication.product=p.id;fabrication.sku=id;fabrication.routeVersion='';fabrication.bomVersion='';go('manufacturing');return;
+ case 'product':{
+  const match=filter&&by(S.products,id).variants.find(v=>searchText(v.sku+' '+v.name).includes(searchText(filter)));
+  showProduct(id,match?.sku);return
+ }
+ case 'product.sku':showProduct(M.variant(S,id).product.id,id);return;
+ case 'backCatalog':detail=null;sku=null;guideStep=null;break;
+ case 'tab':
+  tab=id;
+  render();
+  root.querySelector('[data-action=tab][aria-pressed=true]')?.focus({preventScroll:true});
+  if(innerWidth<=680)root.querySelector('.product-sheet .panel')?.scrollIntoView({block:'start'});
+  return;
+ case 'inventory.sku':{
+  const [owner,loc]=JSON.parse(id);
+  stockScope={owner,loc,sku};go('inventory','ledger');return
+ }
+ case 'fabricate':case 'materials':
+  fabrication={...fabrication,product:p.id,sku:id,routeVersion:'',bomVersion:''};
+  fabricationFilters.product=fabricationFilters.sku='';
+  go('manufacturing',a==='materials'?'materials':'route');return;
 case 'definitions':modal('Definiciones del catálogo',`<p>Las categorías se asocian a productos. Los atributos son definiciones globales, no generan variantes.</p>${['categories','attributes'].map(k=>`<h3 style="margin-top:16px">${k==='categories'?'Categorías':'Atributos'}</h3>${table(['Nombre','Estado','Acciones'],S[k].map(x=>[esc(x.name),tag(x.active?'Activo':'Inactivo','neutral'),x.active?btn('Editar','definition.edit',k+'|'+x.id,'small')+' '+btn('Dar de baja','definition.disable',k+'|'+x.id,'small danger'):'—']))}${btn('+ Nueva definición','definition.add',k,'small')}`).join('')}`,()=>{},'Cerrar');return;
 case 'definition.add':edit('Nueva definición',field('Nombre','name'),'definition.add',d=>({...d,kind:id}));return;
 case 'definition.edit':{let [kind,x]=id.split('|');edit('Editar definición',field('Nombre','name',by(S[kind],x).name),'definition.edit',d=>({...d,kind,id:x}));return}
@@ -1065,7 +1197,7 @@ case 'definition.disable':{let [kind,x]=id.split('|');confirm('Dar de baja','La 
 case 'product.add':modal('Nuevo producto',form(field('Nombre','name')+sel('Tipo','type',Object.entries(types),'sellable')+area('Descripción','desc')),d=>{let id=commit('product.add',d);detail=id;sku=null;tab='Datos'},'Crear producto');return;
 case 'product.edit':modal('Editar producto',form(field('Nombre','name',p.name)+area('Descripción','desc',p.desc))+`<h3>Categorías</h3>${S.categories.filter(c=>c.active).map(c=>check(c.name,'cat_'+c.id,p.categoryIds.includes(c.id))).join('')}`,d=>commit('product.edit',{...d,product:p.id,categories:S.categories.filter(c=>d['cat_'+c.id]).map(c=>c.id)}));return;
 case 'product.disable':confirm('Dar de baja producto','Se retirarán sus variantes y publicaciones. No se modifica el stock.','product.disable',{product:id});return;
-case 'variant.add':modal('Nueva variante',form(field('SKU único','sku')+field('Nombre de variante','name')),d=>{sku=commit('variant.add',{...d,product:id});tab='Variantes'},'Crear variante');return;
+case 'variant.add':modal('Nueva variante',`<p>Producto: <b>${esc(p.name)}</b></p><p class="muted">Usa un código único y un nombre que distinga esta presentación de las demás.</p>`+form(field('SKU único','sku')+field('Nombre de variante','name')),d=>{sku=commit('variant.add',{...d,product:id});tab='Variantes'},'Crear variante');return;
 case 'variant.disable':confirm('Dar de baja variante','Se retirarán sus publicaciones. No se modifica el stock.','variant.disable',{product:p.id,sku:id});return;
 case 'image.add':modal('Cargar imagen privada',`<label class="field"><span>JPEG o PNG · hasta 5 MiB</span><input type="file" name="file" accept="image/png,image/jpeg" required></label>`,async d=>{let f=dialog.querySelector('[name=file]').files[0];if(!f||!['image/png','image/jpeg'].includes(f.type)||f.size>5*1024*1024)throw Error('Formato o tamaño de imagen no válido.');let bitmap=await createImageBitmap(f);bitmap.close();let url=await new Promise((ok,no)=>{let r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(f)});commit('image.add',{product:id,url,name:f.name})},'Cargar');return;
 case 'image.remove':confirm('Retirar imagen','La imagen se eliminará de la ficha local.','image.remove',{product:p.id,id});return;

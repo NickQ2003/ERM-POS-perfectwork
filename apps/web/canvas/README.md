@@ -11,6 +11,10 @@ Prototipo funcional autónomo para evaluar la experiencia administrativa multemp
 5. El estado se conserva localmente con `localStorage` si el navegador lo permite. Si se bloquea o se supera su capacidad, el estado queda en memoria durante la sesión y se muestra un aviso. No hay sincronización entre usuarios ni pestañas.
 
 ### Trabajar con listas y rutas
+En **Catálogo**, busca por producto, presentación o SKU. La cabecera de la ficha contiene los datos compartidos. Cambia la variante para consultar sus ofertas, existencias y fabricación. **Ver Kardex** conserva el titular y el almacén de la fila. **Configurar ruta** y **Configurar materiales** abren la sección correspondiente del SKU elegido.
+
+Los botones de información explican el término y su relación con otros datos. Pasa el ratón, usa Tab o toca el botón para ver la explicación. Pulsa Escape o toca fuera para cerrarla.
+
 En Fabricación, Inventario, Empresas y sedes, Caja administrativa y Pedidos de sede, las tarjetas separan las tareas. Pulsa **Ver todo** para comparar las secciones. Las tablas largas muestran seis registros por página y el buscador filtra todas las páginas. En teléfonos, las filas se muestran como tarjetas con etiquetas.
 
 La flecha de cada sección minimiza o expande su contenido. **Ocultar descripciones** simplifica la vista y se recuerda en este navegador. En Auditoría y en las versiones de fabricación, las notas explican los cambios. En Catálogo, Inventario y borradores, abre el registro seleccionado para buscar por nombre o código y pulsa una fila.
