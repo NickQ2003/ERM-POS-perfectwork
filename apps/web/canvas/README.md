@@ -7,10 +7,12 @@ Prototipo funcional autónomo para evaluar la experiencia administrativa multemp
 1. Abra [Canvas en Docker](http://127.0.0.1:5173/app) con el Compose del repositorio, o ejecute `python3 build.py` en este directorio y abra `PerfectWork_Demo.html` en Chrome, Chromium, Edge o Firefox. El archivo contiene CSS y JavaScript, sin dependencias externas.
 2. Elija un perfil de demo para completar la cuenta y el espacio, y pulse **Ingresar a la demo**. Elija **Propietario global** para configurar catálogo, inventario y fabricación. Los accesos `/login` y `/pos` muestran solo los perfiles de consola y de punto de venta, respectivamente.
 3. **Cambiar perfil** permite alternar entre administración, cajero, supervisor y los perfiles de consulta. Cada uno ve sus módulos y acciones. El perfil se conserva al recargar la misma pestaña; **Salir del perfil** vuelve a la selección.
-4. `Guía rápida` contiene un recorrido sugerido. `Reiniciar demo` restaura los datos originales.
+4. **Guía rápida** inicia el recorrido de la pantalla actual. **Anterior** y **Siguiente** cambian el paso; **Ver aquí** lleva al control resaltado. Dentro de un formulario o del canvas, **Guía** abre la ayuda de esa operación. Cerrar la ayuda no guarda ni descarta el formulario. **Reiniciar demo** restaura los datos originales.
 5. El estado se conserva localmente con `localStorage` si el navegador lo permite. Si se bloquea o se supera su capacidad, el estado queda en memoria durante la sesión y se muestra un aviso. No hay sincronización entre usuarios ni pestañas.
 
 ### Trabajar con listas y rutas
+En Fabricación, Inventario, Empresas y sedes, Caja administrativa y Pedidos de sede, las tarjetas separan las tareas. Pulsa **Ver todo** para comparar las secciones. Las tablas largas muestran seis registros por página y el buscador filtra todas las páginas. En teléfonos, las filas se muestran como tarjetas con etiquetas.
+
 La flecha de cada sección minimiza o expande su contenido. **Ocultar descripciones** simplifica la vista y se recuerda en este navegador. En Auditoría y en las versiones de fabricación, las notas explican los cambios. En Catálogo, Inventario y borradores, abre el registro seleccionado para buscar por nombre o código y pulsa una fila.
 
 En Fabricación, comprueba el producto y la ruta seleccionada antes de abrir **Editar ruta en canvas**. Arrastra un proceso o usa **Antes** y **Después**. Para elegir una sola variante, pulsa **Ninguna** en esa etapa y activa la que necesitas. Revisa las conexiones y pulsa **Guardar revisión**.

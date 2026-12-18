@@ -29,6 +29,7 @@ with sync_playwright() as playwright:
 
     page.locator('#loginForm [type=submit]').click()
     page.locator('aside [data-id=manufacturing]').click()
+    page.get_by_role('button',name='Ver todo',exact=True).click()
     page.get_by_role('button',name='Minimizar Productos y variantes').click()
     expect(page.get_by_role('table',name='Productos')).not_to_be_visible()
     page.get_by_role('button',name='Mostrar Productos y variantes').click()

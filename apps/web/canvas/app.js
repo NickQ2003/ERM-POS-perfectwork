@@ -28,16 +28,233 @@ const notes={
  'Actividad local de la demo':'Los cambios más recientes aparecen primero.'
 };
 const folded=new Set();
+const workspaces={
+ manufacturing:[
+  ['product','Producto','Producto y variante','Productos y variantes','Busca un producto y elige la ruta base para compartirla o un SKU para personalizarlo.'],
+  ['library','Procesos','Plantillas y versiones','Biblioteca de procesos','Elige una plantilla y revisa sus etapas. Usa «Agregar a esta ruta» para probarla antes de guardar.'],
+  ['route','Ruta','Orden y etapas','Ruta de producto','Abre el canvas para ordenar los procesos. Activa las variantes necesarias y guarda una revisión.'],
+  ['materials','Materiales','Receta y cantidades','Receta BOM','Verifica el SKU de la receta. Escribe la cantidad a fabricar para calcular los insumos sin descontar existencias.']
+ ],
+ companies:[
+  ['business','Empresas','Modelo y canales','Empresas','Identifica la empresa que vende. Cada empresa define su propia oferta y precios.'],
+  ['owners','Titulares','Propiedad del stock','Titulares','El titular es el dueño de las existencias. Puede abastecer varias sedes.'],
+  ['places','Ubicaciones','Almacenes físicos','Ubicaciones','Registra dónde se guarda el producto. Dos ubicaciones pueden tener saldos distintos.'],
+  ['sites','Sedes POS','Empresa y origen','Sedes POS','Vincula cada sede a una empresa, un titular y una ubicación. Comprueba el origen antes de vender.']
+ ],
+ inventory:[
+  ['operations','Operaciones','Entradas y salidas','Acciones de inventario','Comprueba arriba el titular, la ubicación y el SKU. Registra un movimiento solo si cambió el saldo físico.'],
+  ['holds','Reservas','Unidades apartadas','Reservas','Consulta el origen y el estado. Liberar una reserva manual devuelve unidades al disponible.'],
+  ['ledger','Kardex','Movimientos físicos','Kardex','Lee del movimiento más reciente al más antiguo. El signo indica entrada o salida y la última columna muestra el saldo.']
+ ],
+ adminCash:[
+  ['current','Estado actual','Caja por empresa','Caja por empresa','Revisa el estado y el fondo de cada empresa. Esta caja es independiente de la caja de cada sede.'],
+  ['history','Historial','Aperturas y cierres','Historial','Compara las fechas y los importes declarados. Una fecha de cierre vacía indica que la caja sigue abierta.']
+ ],
+ posOrders:[
+  ['drafts','Borradores','Retomar una venta','Borradores','Abre el borrador para continuar la venta. Todavía puedes cambiar las cantidades antes de cotizar.'],
+  ['confirmed','Confirmados','Abonos y entregas','Confirmados','Abre un pedido y revisa el saldo. Registra los abonos y entrega cuando el saldo llegue a cero.']
+ ]
+};
+let pane='',guideStep=null;
+function workspacePages(){
+ return (workspaces[page]||[]).filter(item=>root.querySelector(`[data-area="${item[0]}"]`))
+}
+function showPane(id){
+ pane=id;
+ for(const area of root.querySelectorAll('[data-area]'))area.hidden=id!=='all'&&area.dataset.area!==id;
+ for(const button of root.querySelectorAll('[data-pane]'))button.setAttribute('aria-pressed',button.dataset.pane===id);
+}
+function setupWorkspace(){
+ const pages=workspacePages();
+ if(!pages.length)return;
+ const first=root.querySelector('[data-area]');
+ first.insertAdjacentHTML('beforebegin',`<nav class="area-nav" aria-label="Secciones de ${labels[page]}">
+  <div class="area-cards">${pages.map(([id,title,hint],i)=>`<button type="button" data-pane="${id}">
+   <span class="area-index">0${i+1}</span><span>${title}<small class="panel-note">${hint}</small></span></button>`).join('')}</div>
+  <button type="button" class="small" data-pane="all">Ver todo</button></nav>`);
+ showPane(pane==='all'||pages.some(([id])=>id===pane)?pane:pages[0][0])
+}
+function guideItems(host){
+ if(host.querySelector('[data-profile-picker]'))return [
+  ['Elige un perfil','Pulsa una tarjeta. La cuenta y el espacio se completan automáticamente.','.profile-grid'],
+  ['Comprueba el acceso','Revisa la sede y los permisos antes de ingresar.','.profile-fields'],
+  ['Entra a la demo','Ingresa con el perfil elegido. Puedes cambiarlo desde la barra superior.','[type=submit]']
+ ];
+ if(host===dialog){
+  if(dialog.querySelector('#cvStage')&&!dialog.querySelector('.cv-node'))return [
+   ['Empieza la ruta','Pulsa Agregar proceso y elige una plantilla con versión guardada. Después podrás activar sus etapas.','[data-cv=add]']
+  ];
+  if(dialog.querySelector('#cvStage'))return [
+   ['Añade procesos','Busca una plantilla con versión guardada. Cada proceso se agrega una vez.','[data-cv=add]'],
+   ['Ordena la ruta','Elige una tarjeta y arrástrala o usa Antes y Después en el panel de edición.','.cv-workspace'],
+   ['Elige las variantes','Usa Ninguna y enciende solo las opciones necesarias. Comprueba las flechas antes de guardar.','#cvProcessStages'],
+   ['Guarda la revisión','Comprueba el producto y el SKU del título. Cancelar descarta este borrador.','[type=submit]']
+  ];
+  if(dialog.querySelector('#stageGroupRows'))return [
+   ['Define las etapas','Escribe un nombre y el número de variantes por etapa. Puedes asignar nombres individuales.','#stageGroupRows'],
+   ['Amplía la secuencia','Agrega etapas en el orden de fabricación. Usa Subir y Bajar para reordenar.','[data-stage-add]'],
+   ['Comprueba las conexiones','Las flechas se generan solas. Guardar crea una versión sin sustituir las rutas existentes.','#stageTemplateGraph']
+  ];
+  const submit=dialog.querySelector('[type=submit]').textContent;
+  return [
+   ['Revisa los datos',dialog.querySelector('#bomRows')?'Abre cada insumo, busca por SKU y define la cantidad y la unidad para fabricar una pieza.':
+    dialog.querySelector('#lines')?'Elige el SKU y la cantidad de cada línea. Guardar el borrador no reserva inventario.':
+    dialog.querySelector('.routeEdit')?'Marca los procesos incluidos, asigna su posición y revisa la versión de cada plantilla.':
+    'Comprueba los datos y los avisos antes de continuar. Puedes cancelar para volver sin aplicar cambios.','.modalbody'],
+   ['Finaliza la operación',`Pulsa «${submit}» cuando termines. Si hay un error, revisa el aviso del formulario.`,'[type=submit]']
+  ]
+ }
+ const areas=workspacePages();
+ if(areas.length)return areas.map(([id,title,,,text])=>[title,text,`[data-area="${id}"]`,id]);
+ const first='.work .panel',list='.work .panel-content';
+ const guides={
+  home:[
+   ['Elige una tarea',site()?'Empieza por la caja del turno o retoma un pedido de esta sede.':owner()?'Usa los accesos directos para abrir el catálogo, el inventario o las rutas.':'Abre una consulta disponible para tu perfil.',first],
+   ['Cambia de espacio','Usa Cambiar perfil para elegir otra cuenta o sede. Comprueba el perfil antes de trabajar.','.top [data-action=login]']
+  ],
+  catalog:detail?[
+   ['Revisa la ficha','Comprueba el nombre y la variante. Cada SKU tiene sus propios precios, saldos y ruta.',first],
+   ['Elige una sección','Usa Oferta comercial para precios, Existencias para saldos y Fabricación para configurar la ruta.','.tabs']
+  ]:[
+   ['Busca antes de crear','Escribe parte del nombre o del SKU para localizar un producto.','#filter'],
+   ['Abre la ficha','Selecciona el nombre para revisar variantes y precios. Si no existe, usa Nuevo producto.',first]
+  ],
+  customers:[['Localiza al cliente','Busca por nombre para evitar duplicados. El directorio es compartido.','#filter'],['Revisa su estado','Edita sus datos o crea un cliente. Darlo de baja conserva los pedidos anteriores.',first]],
+  orders:[['Identifica el pedido','Comprueba la empresa, el canal y el cliente antes de abrir un borrador.',list],['Prepara las líneas','Elige cliente, productos y cantidades. El borrador no cobra ni aparta unidades.','[data-action=adminDraft]']],
+  identity:[['Consulta el acceso',owner()?'Separa las cuentas, los permisos de consola y las asignaciones por sede.':'Solo aparecen las consultas autorizadas para tu perfil.','.tabs, .work .panel'],['Revisa la selección',identityTab==='roles'?'Compara los permisos y su alcance por empresa.':identityTab==='assignments'?'Comprueba el usuario, la sede y el perfil POS.':'Revisa el rol y el estado de cada cuenta.',list]],
+  audit:[['Localiza el cambio','Los eventos más recientes aparecen primero. Lee la acción y su efecto.',first],['Comprueba el origen','Cruza fecha, responsable y sede para identificar quién hizo el cambio.',list]],
+  sale:[['Busca artículos','Busca por nombre o SKU y comprueba precio y disponibilidad.','#filter'],['Prepara el pedido','Agrega artículos y ajusta las cantidades antes de cotizar.','.posgrid .panel:last-child'],['Confirma y reserva','Con caja abierta, revisa el total y confirma. El stock físico se descuenta al entregar.','.stepper']],
+  posCash:[['Revisa el turno','Comprueba el estado, el fondo inicial y los abonos de esta sede.','.work .grid'],['Gestiona la caja','Al abrir registra el fondo. Al cerrar compara el efectivo contado con el esperado.',first]]
+ };
+ return guides[page]||[]
+}
+function showGuide(host,index,focus=false){
+ const trigger=host.querySelector('[data-guide-start], [data-action=help]');
+ host.querySelector('.walkthrough')?.remove();
+ host.querySelector('.guided')?.classList.remove('guided');
+ const steps=guideItems(host);
+ if(index!==null)index=Math.min(index,steps.length-1);
+ if(host===root)guideStep=index;
+ trigger.setAttribute('aria-expanded',String(index!==null));
+ if(index===null){if(focus)trigger.focus();return}
+ const [title,text,selector,id]=steps[index];
+ if(id)showPane(id);
+ const target=host.querySelector(selector);
+ const foldedButton=target?.closest('.panel')?.querySelector('.fold[aria-expanded=false]');
+ if(focus)foldedButton?.click();
+ target?.classList.add('guided');
+ const anchor=host===dialog?host.querySelector('.modalhead'):host.querySelector('.pagehead, #login-title');
+ anchor.insertAdjacentHTML('afterend',`<section class="walkthrough" aria-label="Guía interactiva" data-index="${index}">
+  <div aria-live="polite" tabindex="-1"><small>Paso ${index+1} de ${steps.length}</small><strong>${esc(title)}</strong><p>${esc(text)}</p></div>
+  <div class="actions">
+   ${target?'<button type="button" class="small" data-walk="locate">Ver aquí</button>':''}
+   <button type="button" class="small" data-walk="prev" ${index?'':'disabled'}>Anterior</button>
+   <button type="button" class="small primary" data-walk="next">${index===steps.length-1?'Finalizar':'Siguiente'}</button>
+   <button type="button" class="small" data-walk="close" aria-label="Cerrar guía">×</button>
+  </div></section>`);
+ if(focus){
+  const prompt=host.querySelector('.walkthrough [tabindex]');
+  prompt.focus({preventScroll:true});
+  if(host===root)prompt.parentElement.scrollIntoView({block:'nearest'})
+ }
+}
+document.addEventListener('click',event=>{
+ const button=event.target.closest('[data-pane],[data-walk],[data-guide-start]');
+ if(!button)return;
+ const host=button.closest('dialog')||root;
+ if(button.dataset.pane){
+  const id=button.dataset.pane;
+  if(guideStep!==null)showGuide(root,id==='all'?null:workspacePages().findIndex(area=>area[0]===id));
+  showPane(id);
+  return
+ }
+ const current=host.querySelector('.walkthrough');
+ if(!current){showGuide(host,0,true);return}
+ const action=button.dataset.walk;
+ if(action==='locate'){
+  const target=host.querySelector('.guided');
+  target?.closest('.panel')?.querySelector('.fold[aria-expanded=false]')?.click();
+  if(!target)return;
+  if(!target.matches('input,button,select,[tabindex]'))target.tabIndex=-1;
+  target.focus({preventScroll:true});
+  target.scrollIntoView({block:target.offsetHeight>innerHeight/2?'start':'center'});
+  return
+ }
+ const next=Number(current.dataset.index)+(action==='prev'?-1:1);
+ showGuide(host,!action||action==='close'||next>=guideItems(host).length?null:next,true)
+});
 let hideNotes=false;
 try{hideNotes=localStorage.getItem('perfectwork-compact')==='1'}catch{}
 function panel(title,body,actions=''){
  const note=notes[title.split(' · ')[0]];
  const key=page+':'+title,closed=folded.has(key);
- return `<section class="panel"><div class="panelhead">
+ const area=workspaces[page]?.find(item=>item[3]===title.split(' · ')[0]);
+ return `<section class="panel" ${area?`data-area="${area[0]}"`:''}><div class="panelhead">
   <div><h2>${title}</h2>${note?`<small class="panel-note">${note}</small>`:''}</div>
   <div class="actions">${actions}<button type="button" class="fold" data-fold="${esc(key)}" aria-expanded="${!closed}" aria-label="${closed?'Mostrar':'Minimizar'} ${title}">⌃</button></div>
  </div><div class="panel-content" ${closed?'hidden':''}>${body}</div></section>`
 }
+const perPage=6;
+function paginate(list,requested){
+ const table=list.querySelector('table');
+ const rows=table?[...table.tBodies[0].rows].filter(row=>!row.hasAttribute('data-fab-empty')):[...list.children];
+ const search=list.closest('.fab-picker')?.querySelector('[data-fab-search]')||list.previousElementSibling?.querySelector('[data-list-search]');
+ const query=searchText(search?.value||'');
+ const matches=rows.filter(row=>!query||searchText(row.dataset.searchValue??row.textContent).includes(query));
+ const selected=matches.findIndex(row=>row.classList.contains('selected-row'));
+ const last=Math.max(0,Math.ceil(matches.length/perPage)-1);
+ const current=Math.max(0,Math.min(last,requested??Math.floor(selected/perPage)));
+ const start=current*perPage,end=Math.min(start+perPage,matches.length);
+ const visible=new Set(matches.slice(start,end));
+ rows.forEach(row=>{row.hidden=!visible.has(row)});
+ const emptyRow=list.querySelector('[data-fab-empty]');
+ if(emptyRow)emptyRow.hidden=matches.length>0;
+ if(search?.hasAttribute('data-list-search')){
+  search.nextElementSibling.textContent=matches.length?`${matches.length} de ${rows.length}`:'Sin coincidencias';
+ }
+ let pager=list.nextElementSibling;
+ if(!pager?.classList.contains('pager')){
+  if(!last)return;
+  list.insertAdjacentHTML('afterend',`<div class="pager">
+   <span role="status"></span><button type="button" class="small" data-turn="-1" aria-label="Página anterior">← Anterior</button>
+   <button type="button" class="small" data-turn="1" aria-label="Página siguiente">Siguiente →</button></div>`);
+  pager=list.nextElementSibling
+ }
+ pager.hidden=!last;
+ pager.dataset.current=current;
+ pager.querySelector('span').textContent=`${start+1}–${end} de ${matches.length}`;
+ pager.querySelector('[data-turn="-1"]').disabled=!current;
+ pager.querySelector('[data-turn="1"]').disabled=current===last;
+ list.scrollTop=0
+}
+function prepareLists(host){
+ for(const list of host.querySelectorAll('.tablewrap:not([data-list]), .grid:has(> .producttile):not([data-list])')){
+  list.dataset.list='';
+  const table=list.querySelector('table');
+  if(table){
+   const headers=[...table.tHead.rows[0].cells].map(cell=>cell.textContent);
+   for(const row of table.tBodies[0].rows){
+    if(row.hasAttribute('data-fab-empty'))continue;
+    [...row.cells].forEach((cell,i)=>cell.dataset.label=headers[i])
+   }
+   if(table.tBodies[0].rows.length>perPage&&!list.closest('.fab-picker')&&!list.closest('.panel')?.querySelector('#filter')){
+    const title=list.closest('.panel')?.querySelector('h2')?.textContent||headers[0];
+    list.insertAdjacentHTML('beforebegin',`<div class="list-tools">
+     <input type="search" data-list-search aria-label="Buscar en ${esc(title)}" placeholder="Buscar en esta lista">
+     <small role="status"></small></div>`)
+   }
+  }
+  paginate(list)
+ }
+}
+document.addEventListener('click',event=>{
+ const button=event.target.closest('[data-turn]');
+ if(!button)return;
+ const pager=button.closest('.pager'),list=pager.previousElementSibling;
+ paginate(list,Number(pager.dataset.current)+Number(button.dataset.turn));
+ if(button.disabled)pager.querySelector('button:enabled')?.focus({preventScroll:true});
+ if(list.getBoundingClientRect().top<90)list.scrollIntoView({block:'start'})
+});
 function displayNotes(){
  document.body.classList.toggle('compact',hideNotes);
  root.querySelector('[data-notes]').textContent=hideNotes?'Mostrar descripciones':'Ocultar descripciones'
@@ -75,10 +292,10 @@ const actor=()=>M.actor(S,session),can=(p,c)=>M.permit(actor(),p,c),owner=()=>ac
 const btn=(t,a,id='',cls='',disabled=false)=>`<button type="button" class="${cls}" data-action="${a}" data-id="${esc(id)}" ${disabled?'disabled':''}>${t}</button>`,link=(t,a,id='')=>btn(t,a,id,'link'),tag=(t,c='')=>`<span class="badge ${c}">${esc(t)}</span>`,table=(heads,rows)=>rows.length?`<div class="tablewrap"><table><thead><tr>${heads.map(h=>`<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:empty('Sin registros','Aún no hay elementos en este contexto.'),empty=(title,msg)=>`<div class="empty">${icon('catalog')}<h3>${title}</h3><p>${msg}</p></div>`,metric=(t,v,sub,i)=>`<div class="card"><div class="row"><span class="muted">${t}</span><span class="metricicon">${icon(i)}</span></div><div class="metric">${v}</div><small>${sub}</small></div>`,grid=c=>`<div class="grid">${c}</div>`,info=t=>`<div class="notice info">${t}</div>`,warn=t=>`<div class="notice">${t}</div>`;
 const options=(xs,v)=>xs.map(([id,n])=>`<option value="${esc(id)}" ${String(id)===String(v)?'selected':''}>${esc(n)}</option>`).join(''),opts=xs=>xs.map(x=>[x.id,x.name]),vopts=()=>M.variants(S).map(v=>[v.sku,v.product.name+' · '+v.name+' · '+v.sku]),field=(label,name,value='',type='text',required=true,extra='')=>`<label class="field"><span>${label}</span><input name="${name}" type="${type}" value="${esc(value)}" ${required?'required':''} ${extra}></label>`,sel=(label,name,xs,v)=>`<label class="field"><span>${label}</span><select name="${name}">${options(xs,v)}</select></label>`,area=(label,name,value='')=>`<label class="field full"><span>${label}</span><textarea name="${name}" rows="3">${esc(value)}</textarea></label>`,check=(label,name,value)=>`<label class="checkline"><input type="checkbox" name="${name}" ${value?'checked':''}>${esc(label)}</label>`,form=h=>`<div class="form">${h}</div>`;
 function commit(a,d={},message='Cambios guardados.'){let out=M.apply(S,session,a,d);S=out.state;try{localStorage.setItem('perfectwork-demo-v2',JSON.stringify(S))}catch{notice={error:true,text:'Cambios guardados en memoria; almacenamiento local lleno o no disponible.'}}if(!notice?.error)notice={text:message};return out.result}
-function modal(title,html,fn,submit='Guardar'){dialog.innerHTML=`<form id="modalForm"><div class="modalhead"><h2>${title}</h2><button type="button" data-close aria-label="Cerrar">×</button></div><div class="modalbody"><div id="modalError" role="alert"></div>${html}</div><div class="modalfoot"><button type="button" data-close>Cancelar</button><button type="submit" class="primary">${submit}</button></div></form>`;modalHandler=fn;dialog.showModal()}
+function modal(title,html,fn,submit='Guardar'){dialog.innerHTML=`<form id="modalForm"><div class="modalhead"><h2>${title}</h2><button type="button" class="small" data-guide-start aria-expanded="false">Guía</button><button type="button" data-close aria-label="Cerrar">×</button></div><div class="modalbody"><div id="modalError" role="alert"></div>${html}</div><div class="modalfoot"><button type="button" data-close>Cancelar</button><button type="submit" class="primary">${submit}</button></div></form>`;modalHandler=fn;dialog.showModal()}
 function edit(title,html,action,transform=d=>d,msg){modal(title,form(html),d=>commit(action,transform(d),msg))}
 function confirm(title,desc,action,data){modal(title,`<p>${desc}</p>`,()=>commit(action,data),'Confirmar')}
-function go(p){if(!allowed().includes(p))return;page=p;detail=null;filter='';notice=null;menuOpen=false;render();window.scrollTo(0,0)}
+function go(p){if(!allowed().includes(p))return;page=p;pane='';guideStep=null;detail=null;filter='';notice=null;menuOpen=false;render();window.scrollTo(0,0)}
 function showProduct(id,s=null,t='Oferta comercial'){page='catalog';detail=id;sku=s||by(S.products,id)?.variants[0]?.sku||null;tab=t;render()}
 function scopeKeys(){return stockScope}const status=o=>o.delivered?tag('Entregado'):o.status==='draft'?tag('Borrador','neutral'):tag('Confirmado');const paid=o=>(o.payments||[]).reduce((n,p)=>n+p.amount,0);const balance=o=>o.total-paid(o);
  function taskCard(title,description,page){return `<button type="button" class="task-card" data-action="nav" data-id="${page}"><span class="profile-icon">${icon(page)}</span><span><strong>${title}</strong><small>${description}</small></span>${icon('arrow')}</button>`}
@@ -106,7 +323,7 @@ if(tab==='Existencias')return table(['Titular','Ubicación','Físico','Reservado
 let r=M.route(S,p.id,v.sku),b=S.boms.find(b=>b.sku===v.sku);return `<div class="row"><div><h3>Ruta de fabricación</h3><p>${r.record?tag(r.inherited?'Hereda ruta base':'Ruta propia'):tag('Sin ruta','neutral')}</p></div>${btn('Configurar ruta','fabricate',v.sku)}</div>${r.record?flowView(r.record.versions.at(-1)):''}<div class="divider"><\/div><div class="row"><div><h3>Receta BOM</h3><p>${b?'Versión '+b.versions.at(-1).n:'Sin receta'}</p></div>${btn('Configurar materiales','fabricate',v.sku)}</div>${warn('Configuración solamente. No hay órdenes de taller ejecutables.')}`}
 function customers(){let xs=S.customers.filter(c=>searchText(c.name).includes(searchText(filter)));return panel('Directorio global',`<input id="filter" aria-label="Buscar cliente" placeholder="Buscar cliente" value="${esc(filter)}" style="margin-bottom:14px">`+table(['Cliente','Estado','Acciones'],xs.map(c=>[esc(c.name),tag(c.active?'Activo':'Dado de baja',c.active?'':'neutral'),c.active?btn('Editar','customer.edit',c.id,'small')+' '+btn('Dar de baja','customer.disable',c.id,'small danger'):'—'])),btn('+ Nuevo cliente','customer.add','','primary'))}
 function orders(){let xs=S.orders.filter(o=>!o.site&&companies().some(c=>c.id===o.company));return panel('Borradores de consola',table(['Pedido','Empresa','Canal','Cliente','Líneas','Acciones'],xs.map(o=>[esc(o.id),esc(cname(o.company)),channelName(o.channel),esc(by(S.customers,o.customer)?.name||'Sin cliente'),o.items.length,btn('Abrir','adminOrder',o.id,'small')]))+info('Los borradores no reservan stock, no fijan precios y no cobran. Un borrador de canal POS no pertenece a una sede.'),btn('+ Nuevo borrador','adminDraft','','primary'))}
-function inventory(){let k=stockScope,b=M.balance(S,k),rs=S.reservations.filter(r=>r.owner===k.owner&&r.loc===k.loc&&r.sku===k.sku),ms=S.moves.filter(m=>m.owner===k.owner&&m.loc===k.loc&&m.sku===k.sku).slice().reverse();return panel('Ámbito de inventario',form(sel('Titular','stockOwner',opts(S.owners),k.owner)+sel('Ubicación','stockLoc',opts(S.locations),k.loc)+recordPicker('SKU','stockSku',vopts(),k.sku))+`<p class="muted">${esc(vname(k.sku))}</p>`)+grid(metric('Físico',fmt(b.physical),'Existencias reales','inventory')+metric('Reservado',fmt(b.reserved),'Reservas activas','orders')+metric('Disponible',fmt(b.available),'Físico menos reservado','catalog'))+panel('Acciones de inventario',`<div class="actions">${btn('Registrar movimiento','movement','','primary')}${btn('Crear reserva manual','reserve')}</div>`+info('Los saldos no se duplican por tienda. Las reservas vinculadas a ventas no se liberan manualmente (protección propuesta).'))+panel('Reservas',table(['Referencia','Cantidad','Origen','Estado','Acción'],rs.map(r=>[esc(r.ref),fmt(r.qty),r.origin==='manual'?'Manual':'Pedido',tag(({active:'Activa',released:'Liberada',consumed:'Consumida'})[r.status],r.status==='active'?'':'neutral'),r.status==='active'&&r.origin==='manual'?btn('Liberar','release',r.id,'small'):'—'])))+panel('Kardex',table(['Fecha','Movimiento','Motivo','Saldo físico'],ms.map(m=>[date(m.date),(m.delta>0?'+':'')+fmt(m.delta),esc(m.reason),fmt(m.physical)])))}
+function inventory(){let k=stockScope,b=M.balance(S,k),rs=S.reservations.filter(r=>r.owner===k.owner&&r.loc===k.loc&&r.sku===k.sku),ms=S.moves.filter(m=>m.owner===k.owner&&m.loc===k.loc&&m.sku===k.sku).slice().reverse();return panel('Ámbito de inventario',form(sel('Titular','stockOwner',opts(S.owners),k.owner)+sel('Ubicación','stockLoc',opts(S.locations),k.loc)+recordPicker('SKU','stockSku',vopts(),k.sku))+`<p class="muted">${esc(vname(k.sku))}</p>`)+grid(metric('Físico',fmt(b.physical),'Existencias reales','inventory')+metric('Reservado',fmt(b.reserved),'Reservas activas','orders')+metric('Disponible',fmt(b.available),'Físico menos reservado','catalog'))+panel('Acciones de inventario',`<div class="actions">${btn('Registrar movimiento','movement','','primary')}${btn('Crear reserva manual','reserve')}</div>`+info('Las reservas de pedidos se gestionan desde la venta. Aquí solo puedes liberar reservas manuales.'))+panel('Reservas',table(['Referencia','Cantidad','Origen','Estado','Acción'],rs.map(r=>[esc(r.ref),fmt(r.qty),r.origin==='manual'?'Manual':'Pedido',tag(({active:'Activa',released:'Liberada',consumed:'Consumida'})[r.status],r.status==='active'?'':'neutral'),r.status==='active'&&r.origin==='manual'?btn('Liberar','release',r.id,'small'):'—'])))+panel('Kardex',table(['Fecha','Movimiento','Motivo','Saldo físico'],ms.map(m=>[date(m.date),(m.delta>0?'+':'')+fmt(m.delta),esc(m.reason),fmt(m.physical)])))}
  const libraryTemplates=()=>S.templates.filter(template=>!template.archived);
  const archivedLabel=template=>template.archived?tag('Fuera de la biblioteca','neutral'):'';
  const fabricationFilters={};
@@ -269,7 +486,7 @@ function bomResult(v,n){return table(['Insumo','Por unidad','Requerido','Unidad'
   }))+info('Los abonos de ventas se registran en la caja de la sede POS.'))
    +panel('Historial',table(['Empresa','Apertura','Fondo','Cierre','Importe declarado'],S.adminCash.filter(x=>cs.some(c=>c.id===x.company)).slice().reverse().map(x=>[esc(cname(x.company)),date(x.start),money(x.opening),date(x.end),money(x.closing)])))
  }
-function companySettings(){return panel('Empresas',table(['Empresa','Modelo','Canales'],S.companies.map(c=>[esc(c.name),esc(c.kind),'Web · POS'])),btn('+ Empresa','company.add','','primary'))+panel('Sedes POS',table(['Sede','Empresa','Titular','Ubicación','Acciones'],S.sites.map(s=>[esc(s.name),esc(cname(s.company)),esc(by(S.owners,s.owner)?.name),esc(by(S.locations,s.loc)?.name),btn('Cambiar origen','site.scope',s.id,'small')])),btn('+ Sede','site.add','','primary'))+`<div class="posgrid">${panel('Titulares',S.owners.map(o=>`<div class="item">${esc(o.name)}</div>`).join(''),btn('+ Titular','owner.add'))}${panel('Ubicaciones',S.locations.map(o=>`<div class="item">${esc(o.name)}</div>`).join(''),btn('+ Ubicación','location.add'))}</div>`}
+function companySettings(){return panel('Empresas',table(['Empresa','Modelo','Canales'],S.companies.map(c=>[esc(c.name),esc(c.kind),'Web · POS'])),btn('+ Empresa','company.add','','primary'))+panel('Sedes POS',table(['Sede','Empresa','Titular','Ubicación','Acciones'],S.sites.map(s=>[esc(s.name),esc(cname(s.company)),esc(by(S.owners,s.owner)?.name),esc(by(S.locations,s.loc)?.name),btn('Cambiar origen','site.scope',s.id,'small')])),btn('+ Sede','site.add','','primary'))+panel('Titulares',table(['Titular'],S.owners.map(o=>[esc(o.name)])),btn('+ Titular','owner.add','','primary'))+panel('Ubicaciones',table(['Ubicación'],S.locations.map(o=>[esc(o.name)])),btn('+ Ubicación','location.add','','primary'))}
  const permissionLabels={'users:read':'Consultar usuarios','roles:read':'Consultar roles','cash:read':'Consultar caja administrativa'};
  function identity(){
   const manage=owner();
@@ -359,7 +576,10 @@ const views={home:dashboard,catalog,customers,orders,inventory,manufacturing,adm
      ${views[page]()}<footer class="foot">PerfectWork · Supercupos · Cambios guardados en este navegador.</footer>
     </div>
    </main></div>`;
-  displayNotes()
+  setupWorkspace();
+  prepareLists(root);
+  displayNotes();
+  if(guideStep!==null)showGuide(root,guideStep)
  }
 function linesEditor(items=[]){return `<div id="lines" class="stack">${(items.length?items:[{sku:M.variants(S)[0].sku,qty:1}]).map(i=>lineEditor(i)).join('')}</div><div style="margin-top:10px">${btn('+ Línea','modal.line')}</div>`}
 function lineEditor(i={sku:M.variants(S)[0].sku,qty:1}){return `<div class="inset lineEdit"><div class="row">${recordPicker('SKU','lineSku',vopts(),i.sku)}${field('Cantidad','lineQty',i.qty,'number',true,'min="0.000001" step="any"')}${btn('Quitar','modal.remove','','small danger')}</div></div>`}
@@ -378,12 +598,14 @@ function saveDraft(){let items=cart.map(i=>({...i}));if(draftId){let old=by(S.or
   const next={user,site:siteId||null};
   M.actor(S,next);
   session=next;
+  pane='';guideStep=null;folded.clear();
   try{sessionStorage.setItem(sessionKey,JSON.stringify(next))}catch{}
   if(location.protocol.startsWith('http')&&(location.pathname==='/'||['/login','/pos'].includes(location.pathname)))history.replaceState(null,'','/app');
   context='*';page='home';detail=null;filter='';notice=null;menuOpen=false;cart=[];draftId=null;quotation=null;identityTab='users'
  }
  function endSession(){
   session=null;
+  guideStep=null;
   try{sessionStorage.removeItem(sessionKey)}catch{}
  }
  function loginSites(user,mode){
@@ -445,7 +667,7 @@ function saveDraft(){let items=cart.map(i=>({...i}));if(draftId){let old=by(S.or
    <a href="/pos" ${entryMode==='pos'?'aria-current="page"':''}>Punto de venta</a>
    ${entryMode==='all'?'':'<a href="/app">Todos los perfiles</a>'}</nav>`:'';
   root.innerHTML=`<main class="login-shell"><section class="login-panel" aria-labelledby="login-title">
-   <div class="login-brand"><span class="mark" aria-hidden="true">PW</span><div><strong>PerfectWork</strong><small>Supercupos</small></div><span class="scope">Demo</span></div>
+   <div class="login-brand"><span class="mark" aria-hidden="true">PW</span><div><strong>PerfectWork</strong><small>Supercupos</small></div><span class="scope">Demo</span><button type="button" class="small" data-guide-start aria-expanded="false">Guía rápida</button></div>
    <div class="eyebrow">${entryMode==='pos'?'Punto de venta':entryMode==='console'?'Consola administrativa':'Entorno de demostración'}</div>
    <h1 id="login-title">Elige tu perfil de demo</h1>
    <p class="muted">Selecciona un perfil para completar la cuenta y el espacio. Puedes ingresar sin contraseña.</p>
@@ -833,13 +1055,7 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
  function handle(a,id){notice=null;let p=detail?by(S.products,detail):null;switch(a){
  case 'nav':go(id);return;case 'menu':menuOpen=!menuOpen;break;case 'dismiss':break;case 'login':login();return;
  case 'logout':endSession();break;
- case 'help':{
-  const a=actor();
-  const steps=a.site?['Abre la caja de tu sede con el fondo inicial.','Prepara el pedido, revisa la cotización y confirma para reservar el stock.','Desde Pedidos de sede, registra abonos y entrega cuando el saldo llegue a cero.','Al cerrar la caja, compara el efectivo contado con el esperado.']
-   :a.owner?['Crea un producto en Catálogo y agrega al menos una variante.','Registra el saldo inicial desde Inventario, seleccionando ubicación y SKU.','En Fabricación, usa el editor visual para conectar las etapas de una plantilla.','Usa Cambiar perfil para mostrar el POS y los perfiles de consulta.']
-   :['Abre una de las consultas de tu inicio.','Usa Cambiar perfil para elegir otra cuenta de demostración.'];
-  modal('Guía rápida · '+esc(profileName(a)),`<ol class="quick-guide">${steps.map(step=>`<li>${step}</li>`).join('')}</ol>`,()=>{},'Entendido');return
- }
+ case 'help':showGuide(root,guideStep===null?Math.max(0,workspacePages().findIndex(item=>item[0]===pane)):null,true);return;
  case 'reset':if(!owner())return;modal('Reiniciar demo','<p>Se perderán los cambios locales y se recuperarán los datos iniciales.</p>',()=>{S=M.initial();try{localStorage.removeItem('perfectwork-demo-v2')}catch{}startSession('u0',null)},'Reiniciar');return;
 case 'product':showProduct(id);return;case 'backCatalog':detail=null;sku=null;break;case 'tab':tab=id;break;case 'inventory.sku':stockScope.sku=id;go('inventory');return;case 'fabricate':fabrication.product=p.id;fabrication.sku=id;fabrication.routeVersion='';fabrication.bomVersion='';go('manufacturing');return;
 case 'definitions':modal('Definiciones del catálogo',`<p>Las categorías se asocian a productos. Los atributos son definiciones globales, no generan variantes.</p>${['categories','attributes'].map(k=>`<h3 style="margin-top:16px">${k==='categories'?'Categorías':'Atributos'}</h3>${table(['Nombre','Estado','Acciones'],S[k].map(x=>[esc(x.name),tag(x.active?'Activo':'Inactivo','neutral'),x.active?btn('Editar','definition.edit',k+'|'+x.id,'small')+' '+btn('Dar de baja','definition.disable',k+'|'+x.id,'small danger'):'—']))}${btn('+ Nueva definición','definition.add',k,'small')}`).join('')}`,()=>{},'Cerrar');return;
@@ -890,10 +1106,10 @@ case 'posCash.open':case 'posCash.close':{let c=M.openCash(S,site().id);edit(a.e
 case 'newSale':cart=[];draftId=null;quotation=null;go('sale');return;
 case 'cart.add':{let i=cart.find(i=>i.sku===id);if(i)i.qty=Math.round((i.qty+1)*1e6)/1e6;else cart.push({sku:id,qty:1});break}
 case 'cart.remove':cart=cart.filter(i=>i.sku!==id);break;
-case 'pos.save':saveDraft();cart=[];draftId=null;quotation=null;page='posOrders';break;
+case 'pos.save':saveDraft();cart=[];draftId=null;quotation=null;page='posOrders';pane='drafts';guideStep=null;break;
 case 'pos.quote':saveDraft();quotation=M.quote(S,actor(),draftId);notice={text:'Cotización calculada. Revisa el total antes de confirmar.'};break;
 case 'quote.edit':quotation=null;break;
-case 'pos.confirm':commit('pos.confirm',{id:draftId,quote:quotation},'Pedido confirmado. El stock quedó reservado.');cart=[];draftId=null;quotation=null;page='posOrders';break;
+case 'pos.confirm':commit('pos.confirm',{id:draftId,quote:quotation},'Pedido confirmado. El stock quedó reservado.');cart=[];draftId=null;quotation=null;page='posOrders';pane='confirmed';guideStep=null;break;
 case 'posOrder':orderModal(id);return;
 }render()}
 function guarded(a,id){try{handle(a,id)}catch(e){notice={error:true,text:e.message||String(e)};render()}}
@@ -951,15 +1167,13 @@ root.addEventListener('click',e=>{let b=e.target.closest('button[data-action]');
  });
  document.addEventListener('input',event=>{
   const input=event.target;
+  if(input.hasAttribute('data-list-search')){paginate(input.parentElement.nextElementSibling,0);return}
   if(!input.hasAttribute('data-fab-search'))return;
   if(input.dataset.filterKey)fabricationFilters[input.dataset.filterKey]=input.value;
-  const picker=input.closest('.fab-picker'),query=searchText(input.value);
-  const rows=[...picker.querySelectorAll('[data-search-value]')];
-  rows.forEach(row=>{row.hidden=!searchText(row.dataset.searchValue).includes(query)});
-  picker.querySelector('[data-fab-empty]').hidden=rows.some(row=>!row.hidden)
+  paginate(input.closest('.fab-picker').querySelector('.tablewrap'),0)
  });
  document.addEventListener('keydown',event=>{
-  if(event.key==='Enter'&&event.target.hasAttribute('data-fab-search'))event.preventDefault()
+  if(event.key==='Enter'&&event.target.matches('[data-fab-search],[data-list-search]'))event.preventDefault()
  });
  root.addEventListener('submit',e=>{
   if(e.target.id!=='loginForm')return;
@@ -974,5 +1188,7 @@ root.addEventListener('click',e=>{let b=e.target.closest('button[data-action]');
    e.target.querySelector('[data-login-error]').textContent=error.message
   }
  });
+ // El editor sustituye sus listas al cambiar de proceso, versión o insumo.
+ new MutationObserver(()=>prepareLists(dialog)).observe(dialog,{childList:true,subtree:true});
  render();
 })();

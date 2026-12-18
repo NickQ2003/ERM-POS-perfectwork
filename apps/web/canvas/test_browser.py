@@ -50,10 +50,18 @@ with sync_playwright() as p:
   assert state()['orders'][-1]['items'][0]['sku']=='QA-001'
  test('Cliente y borrador administrativo',t4)
  def t5():
-  nav('inventory');click('reserve');fill('qty',3);fill('ref','QA reserva');submit();expect(page.locator('main')).to_contain_text('QA reserva');rid=state()['reservations'][-1]['id'];click('release',rid);submit();expect(page.locator('main')).to_contain_text('Liberada');click('movement');fill('qty',5);fill('reason','QA recepción');submit();assert next(x for x in state()['balances'] if x['sku']=='DEMO-TAR-001' and x['loc']=='l1')['physical']==105
+  nav('inventory');click('reserve');fill('qty',3);fill('ref','QA reserva');submit();expect(page.locator('main')).to_contain_text('QA reserva');rid=state()['reservations'][-1]['id'];page.locator('[data-pane=holds]').click();click('release',rid);submit();expect(page.locator('main')).to_contain_text('Liberada');page.locator('[data-pane=operations]').click();click('movement');fill('qty',5);fill('reason','QA recepción');submit();assert next(x for x in state()['balances'] if x['sku']=='DEMO-TAR-001' and x['loc']=='l1')['physical']==105
  test('Inventario: reserva, liberación y Kardex',t5)
  def t6():
    nav('manufacturing')
+   click('help')
+   guide=page.locator('.work .walkthrough')
+   expect(guide).to_contain_text('1 de 4')
+   guide.get_by_role('button',name='Siguiente').click()
+   expect(page.get_by_role('table',name='Plantillas')).to_be_visible()
+   expect(page.get_by_role('table',name='Productos')).not_to_be_visible()
+   guide.get_by_role('button',name='Anterior').click()
+   guide.get_by_role('button',name='Cerrar guía').click()
    product_search=page.get_by_label('Buscar producto por nombre o SKU')
    product_search.fill('pendon')
    expect(page.get_by_role('table',name='Productos').get_by_role('row')).to_have_count(2)
@@ -61,14 +69,18 @@ with sync_playwright() as p:
    page.get_by_label('Buscar variante por nombre o SKU').fill('DEMO-PEN-001')
    click('fab.sku','DEMO-PEN-001')
    expect(page.locator('main')).to_contain_text('Hereda ruta base')
+   page.locator('[data-pane=library]').click()
    template_search=page.get_by_label('Buscar plantilla por nombre')
    template_search.fill('no existe')
    expect(page.get_by_role('table',name='Plantillas').get_by_role('cell',name='No hay coincidencias.',exact=True)).to_be_visible()
    template_search.fill('preparacion')
    expect(page.get_by_role('table',name='Plantillas').get_by_role('row')).to_have_count(2)
    click('fab.template','w1')
+   page.locator('[data-pane=route]').click()
+   expect(page.locator('.route-bar')).to_contain_text('DEMO-PEN-001')
    click('route.edit');page.locator('dialog .routeEdit').first.locator('[name=enabled]').uncheck();submit()
    expect(page.locator('main')).to_contain_text('Ruta propia')
+   page.locator('[data-pane=materials]').click()
    page.locator('[name=bomQty]').fill('3');expect(page.locator('#bomResult')).to_contain_text('3,3')
    page.screenshot(path=str(HTML.parent/'perfectwork-manufacturing.png'),full_page=True)
  test('Fabricación: revisión por SKU y cálculo BOM',t6)
@@ -95,12 +107,12 @@ with sync_playwright() as p:
    nav('posOrders');expect(page.locator('main')).not_to_contain_text('POS-');nav('sale');expect(page.locator('main')).to_contain_text('103 disp.');assert 'Supercupos' in page.locator('.top').inner_text();login('u0');nav('inventory');assert state()['balances'][0]['physical']==103;expect(page.locator('main')).to_contain_text('Consumida')
  test('Aislamiento sede y stock compartido',t11)
  def t12():
-   nav('companies');click('location.add');fill('name','Ubicación QA');submit();expect(page.locator('main')).to_contain_text('Ubicación QA');nav('identity');click('identityTab','assignments');click('assignment.set');choose('user','u1');choose('site','s2');choose('profile','supervisor');submit();expect(page.locator('main')).to_contain_text('Supervisor');login('u1','s2');expect(page.locator('.sidebarfoot')).to_contain_text('Supervisor POS');login('u0');nav('identity');click('identityTab','assignments');click('assignment.revoke','u1|s2');submit();click('login',where=page.locator('.top'));choose('loginUser','u1');assert page.locator('dialog [name=loginSite] option[value=s2]').count()==0
+   nav('companies');page.locator('[data-pane=places]').click();click('location.add');fill('name','Ubicación QA');submit();expect(page.locator('main')).to_contain_text('Ubicación QA');nav('identity');click('identityTab','assignments');click('assignment.set');choose('user','u1');choose('site','s2');choose('profile','supervisor');submit();expect(page.locator('main')).to_contain_text('Supervisor');login('u1','s2');expect(page.locator('.sidebarfoot')).to_contain_text('Supervisor POS');login('u0');nav('identity');click('identityTab','assignments');click('assignment.revoke','u1|s2');submit();click('login',where=page.locator('.top'));choose('loginUser','u1');assert page.locator('dialog [name=loginSite] option[value=s2]').count()==0
    expect(page.locator('dialog [data-login-preset][data-user="u1"][data-site="s2"]')).to_have_count(0)
    page.locator('dialog [data-close]').first.click()
  test('Alta ubicación, asignación y revocación POS',t12)
  def extra1():
-   nav('manufacturing');click('template.add');fill('name','Almanaques');submit();click('template.version')
+   nav('manufacturing');page.locator('[data-pane=library]').click();click('template.add');fill('name','Almanaques');submit();click('template.version')
    editor=page.locator('dialog')
    expect(editor.locator('.stage-column')).to_have_count(1)
    editor.get_by_label('Nombre de la etapa').first.fill('Preparar diseño')
@@ -114,6 +126,7 @@ with sync_playwright() as p:
    assert [len(g['keys']) for g in version['groups']]==[1,6]
    assert version['links']==[[version['steps'][0]['key'],s['key']] for s in version['steps'][1:]]
    expect(page.locator('main')).to_contain_text('Preparar diseño → Impresión (6 variantes)')
+   page.locator('[data-pane=materials]').click()
    click('bom.edit');submit();expect(page.get_by_text('Versiones de la receta · v2',exact=True)).to_be_visible()
  test('Primera versión visual de una plantilla y nueva BOM sellada',extra1)
  def extra2():
@@ -123,7 +136,23 @@ with sync_playwright() as p:
   login('u2','s2');nav('posCash');click('posCash.open');fill('amount',0);submit();nav('sale');click('cart.add','DEMO-TAR-001');click('cart.add','DEMO-TAR-002');page.locator('[data-cartqty=DEMO-TAR-001]').fill('3');click('pos.quote');expect(page.locator('main')).to_contain_text('Cotización revisada');click('pos.confirm');o=next(x for x in state()['orders'] if x['site']=='s2');assert o['total']==4200000 and len(o['items'])==2;login('u0')
  test('POS multirenglón y cambio directo de cantidad',extra3)
  def t13():
-   nav('audit');expect(page.locator('main')).to_contain_text('Pedido entregado');page.set_viewport_size({'width':390,'height':844});expect(page.locator('.mobile').first).to_be_visible();assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+   nav('audit');expect(page.locator('main')).to_contain_text('Pedido entregado')
+   rows=page.locator('main tbody tr:visible')
+   expect(rows).to_have_count(6)
+   first=rows.first.inner_text()
+   page.locator('main .pager [data-turn="1"]').click()
+   expect(page.locator('main .pager')).to_contain_text('7–12')
+   page.locator('main .pager [data-turn="-1"]').click()
+   assert rows.first.inner_text()==first
+   search=page.get_by_role('searchbox',name='Buscar en Actividad local de la demo')
+   search.fill('pedido entregado')
+   expect(rows.first).to_contain_text('Pedido entregado')
+   expect(page.locator('main .pager')).not_to_be_visible()
+   search.fill('sin coincidencias xyz')
+   expect(rows).to_have_count(0)
+   search.clear()
+   expect(rows).to_have_count(6)
+   page.set_viewport_size({'width':390,'height':844});expect(page.locator('.mobile').first).to_be_visible();assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
    click('menu',where=page.locator('.top'));nav('manufacturing')
    expect(page.get_by_role('table',name='Productos')).to_be_visible()
    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
