@@ -57,8 +57,8 @@ const PerfectWorkModel=(()=>{
  function actor(s,session){let u=get(s.users,session.user,'Sesión no válida.');check(u.active,'Cuenta inactiva.');if(session.site){let site=get(s.sites,session.site);check(site.active,'Sede inactiva.');let a=check(s.assignments.find(a=>a.user===u.id&&a.site===site.id),'No tienes asignación en esta sede.');return {u,site,profile:a.profile,owner:false,grants:[]}}return {u,site:null,owner:!!u.owner,grants:s.roles.filter(r=>u.roles.includes(r.id)).flatMap(r=>r.grants)}}
  const permit=(a,p,company)=>a.owner||(!a.site&&a.grants.some(g=>g.perm===p&&(g.company==='*'||g.company===company)));
  const permissions=[
-  {perm:'job:start',module:'workshop',title:'Planificar producción',group:'Taller · escritura',summary:'Iniciar lotes de cualquier empresa y descontar sus materiales.'},
-  {perm:'job:pass',module:'workshop',title:'Validar producción',group:'Taller · escritura',summary:'Validar etapas, gestionar casos y recibir el producto terminado en cualquier empresa.'},
+  {perm:'job:start',module:'workshop',title:'Planificar producción',group:'Taller · escritura',summary:'Programar planchas, ajustar cupos e iniciar trabajos manuales de cualquier empresa.'},
+  {perm:'job:pass',module:'workshop',title:'Validar producción',group:'Taller · escritura',summary:'Iniciar planchas llenas y descontar materiales, validar etapas, gestionar casos y recibir producción de cualquier empresa.'},
   {perm:'catalog:read',module:'catalog',title:'Catálogo',group:'Comercial',summary:'Productos, variantes, códigos SKU y estado. No incluye precios.'},
   {perm:'customers:read',module:'customers',title:'Clientes',group:'Comercial',summary:'Nombres y estado de los clientes del directorio compartido.'},
   {perm:'orders:read',module:'orders',title:'Pedidos administrativos',group:'Pedidos y caja',summary:'Número, canal y cantidad de líneas de los borradores de consola.',scoped:true},

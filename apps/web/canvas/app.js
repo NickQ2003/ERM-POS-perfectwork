@@ -124,7 +124,7 @@ function guideItems(host){
  ];
  if(page==='workshop')return [
   ['Localiza el cupo','Busca por referencia, lote o variante. Abre el lote para consultar la plancha, las etapas y los responsables.','.work .panel'],
-  ['Control de producción','Planificación descuenta insumos al iniciar. El operario resuelve casos y valida todos los controles. La última aprobación recibe el producto terminado.','.work .panel-content']
+  ['Control de producción','Las ventas llenan las planchas compatibles. El operario inicia la primera plancha llena de cada máquina. La aprobación final reserva lo producido para cada pedido.','.work .panel-content']
  ];
  if(!owner()&&!site()&&!['home','identity','adminCash'].includes(page))return [
   ['Consulta autorizada',accessText(page),'.work .panel'],
@@ -356,7 +356,7 @@ function scopeKeys(){return stockScope}const status=o=>o.delivered?tag('Entregad
   const cash=M.openCash(S,a.site.id),orders=S.orders.filter(order=>order.site===a.site.id),supervisor=a.profile==='supervisor';
   const next=!cash?['Abrir caja','Declara el fondo para confirmar ventas y recibir abonos.','posCash']:supervisor?['Revisar caja de la sede','Consulta los abonos del turno y el efectivo esperado.','posCash']:['Preparar una venta','Busca artículos, revisa cantidades y cotiza el pedido.','sale'];
   return panel('Siguiente paso',`<div class="task-grid">${taskCard(...next)}${taskCard('Retomar pedidos','Continúa un borrador, registra un abono o entrega un pedido.','posOrders')}${supervisor||!cash?taskCard('Preparar pedido','Consulta los productos disponibles en esta sede.','sale'):taskCard('Ver caja del turno','Revisa la apertura, los abonos y el efectivo esperado.','posCash')}</div>`)
-   +grid(metric('Caja de turno',cash?'Abierta':'Cerrada',a.site.name,'posCash')+metric('Borradores',orders.filter(o=>o.status==='draft').length,'Sin confirmar','orders')+metric('Listos para entregar',orders.filter(o=>o.status==='confirmed'&&!o.delivered&&balance(o)===0).length,'Confirmados con saldo cero','catalog'))
+   +grid(metric('Caja de turno',cash?'Abierta':'Cerrada',a.site.name,'posCash')+metric('Borradores',orders.filter(o=>o.status==='draft').length,'Sin confirmar','orders')+metric('Listos para entregar',orders.filter(o=>o.status==='confirmed'&&!o.delivered&&balance(o)===0&&!awaitingProduction(o)).length,'Pagados y disponibles','catalog'))
    +panel('Pedidos recientes',orders.length?posOrderRows(orders.slice(-5).reverse()):empty('Aún no hay pedidos','Los pedidos de esta sede aparecerán aquí.'));
  }
  if(!a.owner)return panel(allowed().includes('workshop')?'Tareas disponibles':'Consultas disponibles',`<div class="task-grid">${allowed().filter(key=>key!=='home').map(key=>taskCard(labels[key],accessText(key),key)).join('')}</div>${allowed().length===1?empty('Sin módulos asignados','Solicita acceso al administrador.'):''}`);
@@ -499,6 +499,9 @@ function inventory(){let k=stockScope,b=M.balance(S,k),rs=S.reservations.filter(
   const record=choice.closest('[data-record]');
   if(!record)return;
   const field=record.dataset.record,id=choice.dataset.id;
+  if(field==='queueProduct'){
+   queueProduct=id;render();root.querySelector('[data-record=queueProduct] summary').focus();return
+  }
   if(field==='setupSku'){
    setupSku=id;render();root.querySelector('[data-record=setupSku] summary').focus();return
   }
@@ -858,7 +861,9 @@ function audit(){
   'variant.image':['Imagen de variante actualizada'],'variant.layout':['Plancha actualizada'],
   'job.start':['Producción iniciada','Se descontaron los insumos del lote.'],
   'job.pass':['Etapa aprobada'],'job.issue':['Caso de producción abierto'],'job.resolve':['Caso de producción resuelto'],
-  'pos.confirm':['Pedido confirmado','Se reservaron las existencias.'],
+  'pos.confirm':['Pedido confirmado','Se asignaron reservas de stock o cupos de producción.'],
+  'flow.save':['Cola de ventas configurada'],'queue.add':['Plancha programada'],'queue.update':['Cupos ajustados'],
+  'queue.remove':['Plancha vacía retirada'],'queue.start':['Producción de ventas iniciada','Se descontaron los insumos del lote.'],
   'pos.pay':['Abono registrado','Se redujo el saldo por cobrar.'],
   'pos.deliver':['Pedido entregado','Se descontó el stock físico y se consumió la reserva.'],
   'stock.move':['Movimiento de inventario','Se actualizó el saldo físico en el Kardex.'],
@@ -882,11 +887,23 @@ function audit(){
  return panel('Actividad local de la demo',table(['Cambio','Fecha','Responsable','Sede'],rows))
 }
 function eligiblePOS(){let a=site();return M.variants(S).filter(v=>v.active&&v.product.active&&M.offer(S,v.sku,a.company,'pos')?.published)}
-function posSale(){let a=site(),c=M.openCash(S,a.id),vs=eligiblePOS().filter(v=>searchText(v.product.name+' '+v.sku+' '+v.name).includes(searchText(filter)));let total=cart.reduce((n,i)=>{try{return n+M.amount(i.qty,M.price(S,i.sku,a.company,'pos'))}catch{return n}},0);return `<div class="stepper"><div class="on">1 · Preparar pedido</div><div class="${quotation?'on':''}">2 · Revisar cotización</div><div class="${quotation?'on':''}">3 · Confirmar y reservar</div></div>`+(!c?warn('Caja cerrada. Puedes preparar y cotizar, pero debes abrir caja antes de confirmar. '+link('Abrir caja','nav','posCash')):'')+`<div class="posgrid">${panel('Catálogo de la sede',`<input id="filter" aria-label="Buscar SKU" placeholder="Buscar producto o SKU" value="${esc(filter)}" style="width:100%;margin-bottom:14px"><div class="grid">${vs.map(v=>{let b=M.balance(S,{owner:a.owner,loc:a.loc,sku:v.sku}),o=M.offer(S,v.sku,a.company,'pos'),ps=M.currentPrices(o),eligible=v.product.type==='sellable'&&!S.boms.some(b=>b.sku===v.sku);return `<div class="producttile"><div class="row"><span class="productglyph">${icon('catalog')}</span>${tag(fmt(b.available)+' disp.',b.available?'':'warn')}</div><h3>${esc(v.product.name)}</h3><small>${esc(v.name)} · ${esc(v.sku)}</small><div class="price">${ps.length===1?money(ps[0].amount):'Sin precio'}</div>${eligible?'':tag('No apto para stock','warn')}${btn('+ Agregar','cart.add',v.sku,'small',!!quotation)}</div>`}).join('')||empty('Sin resultados','Busca por otro nombre o SKU.')}</div>`)}${panel(draftId?'Pedido '+esc(draftId):'Pedido nuevo',cart.length?`<div>${cart.map(i=>`<div class="cartline"><div><b>${esc(M.variant(S,i.sku).product.name)}</b><br><small>${esc(i.sku)}</small></div><input type="number" min="0.000001" step="any" aria-label="Cantidad ${esc(i.sku)}" data-cartqty="${esc(i.sku)}" value="${i.qty}" ${quotation?'readonly':''}><span data-lineprice="${esc(i.sku)}">${(()=>{try{return money(M.amount(i.qty,M.price(S,i.sku,a.company,'pos')))}catch{return '—'}})()}</span>${btn('×','cart.remove',i.sku,'small',!!quotation)}</div>`).join('')}</div><div class="row item"><h3>Total ${quotation?'cotizado':'estimado'}</h3><div class="price" id="cartTotal">${money(quotation?quotation.total:total)}</div></div>${quotation?`<div class="notice info">Cotización revisada. Confirmar vuelve a comprobar precio y stock; reserva las líneas juntas.</div><div class="actions">${btn('Confirmar y reservar','pos.confirm','','primary',!c)}${btn('Editar pedido','quote.edit')}</div>`:`<div class="actions">${btn('Guardar borrador','pos.save')}${btn('Cotizar','pos.quote','','primary')}</div>`}`:empty('Tu pedido está vacío','Agrega productos desde el catálogo.'))}</div>`}
-function posOrderRows(xs){return table(['Pedido','Estado','Total','Saldo','Acciones'],xs.map(o=>[esc(o.id),status(o),money(o.total),o.status==='draft'?'—':money(balance(o)),btn(o.status==='draft'?'Retomar':'Ver pedido','posOrder',o.id,'small')]))}
+function posSale(){let a=site(),c=M.openCash(S,a.id),vs=eligiblePOS().filter(v=>searchText(v.product.name+' '+v.sku+' '+v.name).includes(searchText(filter)));let total=cart.reduce((n,i)=>{try{return n+M.amount(i.qty,M.price(S,i.sku,a.company,'pos'))}catch{return n}},0);return `<div class="stepper"><div class="on">1 · Preparar pedido</div><div class="${quotation?'on':''}">2 · Revisar cotización</div><div class="${quotation?'on':''}">3 · Confirmar venta</div></div>`+(!c?warn('Caja cerrada. Puedes preparar y cotizar, pero debes abrir caja antes de confirmar. '+link('Abrir caja','nav','posCash')):'')+`<div class="posgrid">${panel('Catálogo de la sede',`<input id="filter" aria-label="Buscar SKU" placeholder="Buscar producto o SKU" value="${esc(filter)}" style="width:100%;margin-bottom:14px"><div class="grid">${vs.map(v=>{let b=M.balance(S,{owner:a.owner,loc:a.loc,sku:v.sku}),o=M.offer(S,v.sku,a.company,'pos'),ps=M.currentPrices(o),produce=!!v.product.flow,eligible=v.product.type==='sellable'&&(produce||!S.boms.some(b=>b.sku===v.sku));return `<div class="producttile"><div class="row"><span class="productglyph">${icon('catalog')}</span>${produce?tag('Por cupos','neutral'):tag(fmt(b.available)+' disp.',b.available?'':'warn')}</div><h3>${esc(v.product.name)}</h3><small>${esc(v.name)} · ${esc(v.sku)}</small><div class="price">${ps.length===1?money(ps[0].amount):'Sin precio'}</div>${eligible?'':tag('No apto para stock','warn')}${btn('+ Agregar','cart.add',v.sku,'small',!!quotation)}</div>`}).join('')||empty('Sin resultados','Busca por otro nombre o SKU.')}</div>`)}${panel(draftId?'Pedido '+esc(draftId):'Pedido nuevo',cart.length?`<div>${cart.map(i=>`<div class="cartline"><div><b>${esc(M.variant(S,i.sku).product.name)}</b><br><small>${esc(i.sku)}${M.variant(S,i.sku).product.flow?' · A producción':''}</small></div><input type="number" min="0.000001" step="any" aria-label="Cantidad ${esc(i.sku)}" data-cartqty="${esc(i.sku)}" value="${i.qty}" ${quotation?'readonly':''}><span data-lineprice="${esc(i.sku)}">${(()=>{try{return money(M.amount(i.qty,M.price(S,i.sku,a.company,'pos')))}catch{return '—'}})()}</span>${btn('×','cart.remove',i.sku,'small',!!quotation)}</div>`).join('')}</div><div class="row item"><h3>Total ${quotation?'cotizado':'estimado'}</h3><div class="price" id="cartTotal">${money(quotation?quotation.total:total)}</div></div>${quotation?`<div class="notice info">Cotización revisada. ${quotation.items.some(i=>i.produce)?'Los cupos se enviarán al taller. Los artículos de stock se reservarán.':'Confirmar vuelve a comprobar precio y stock; reserva las líneas juntas.'}</div><div class="actions">${btn(quotation.items.some(i=>i.produce)?'Confirmar venta':'Confirmar y reservar','pos.confirm','','primary',!c)}${btn('Editar pedido','quote.edit')}</div>`:`<div class="actions">${btn('Guardar borrador','pos.save')}${btn('Cotizar','pos.quote','','primary')}</div>`}`:empty('Tu pedido está vacío','Agrega productos desde el catálogo.'))}</div>`}
+function awaitingProduction(o){
+ return o.items.some(i=>i.produce&&i.reservations.reduce((n,id)=>n+by(S.reservations,id).qty,0)<i.qty)
+}
+function orderProgress(o){
+ const rows=o.items.flatMap(i=>(i.lines||[]).map(part=>{
+  const line=by(S.queues,part.id),job=S.jobs.find(j=>j.line===part.id),step=job?.steps[job.index];
+  const progress=line?`${line.slots.length}/${line.target} · ${line.ready?'Plancha llena':'En cola'}`:
+   `${job?.id} · ${step?step.process+' / '+step.name: 'Terminado'}`;
+  return [esc(i.sku),esc(part.id),fmt(part.qty),esc(progress)]
+ }));
+ return rows.length?'<h3>Producción del pedido</h3>'+table(['Variante','Plancha','Cupos','Avance'],rows):''
+}
+function posOrderRows(xs){return table(['Pedido','Estado','Total','Saldo','Acciones'],xs.map(o=>[esc(o.id),awaitingProduction(o)?tag('En producción','neutral'):status(o),money(o.total),o.status==='draft'?'—':money(balance(o)),btn(o.status==='draft'?'Retomar':'Ver pedido','posOrder',o.id,'small')]))}
 function posOrders(){let a=site(),xs=S.orders.filter(o=>o.site===a.id);return panel('Borradores',posOrderRows(xs.filter(o=>o.status==='draft')),btn('+ Nueva venta','newSale','','primary'))+panel('Confirmados',posOrderRows(xs.filter(o=>o.status==='confirmed').slice().reverse()))}
 function posCash(){let a=site(),c=M.openCash(S,a.id);return grid(metric('Estado de caja',c?'Abierta':'Cerrada','Sede '+a.name,'posCash')+metric('Fondo',money(c?.opening),'Declarado al abrir','adminCash')+metric('Abonos del turno',money(c?.income),'Efectivo ficticio','orders'))+panel(c?'Cierre de caja':'Apertura de caja',c?`<div class="row"><div><small>Efectivo esperado</small><div class="metric">${money(c.opening+c.income)}</div></div>${btn('Declarar cierre','posCash.close','','primary')}</div>`:`<p>Declara el fondo de inicio de turno.</p>${btn('Abrir caja','posCash.open','','primary')}`)+panel('Historial de la sede',table(['Sesión','Fondo','Abonos','Esperado','Declarado','Diferencia'],S.posCash.filter(c=>c.site===a.id).slice().reverse().map(c=>[esc(c.id)+'<br><small>'+date(c.start)+'</small>',money(c.opening),money(c.income),money(c.opening+c.income),money(c.closing),money(c.difference)])))}
-const views={workshop,home:dashboard,catalog,customers,orders,inventory,manufacturing,adminCash,companies:companySettings,identity,audit,sale:posSale,posOrders,posCash};const desc={home:'Visibilidad y acciones según tu contexto de trabajo.',catalog:'Productos compartidos, variantes y ofertas independientes.',customers:'Directorio global de clientes.',orders:'Preparación comercial sin afectar existencias ni caja.',inventory:'Control físico, reservas y movimientos por origen.',manufacturing:'Configura las rutas y recetas para el taller.',workshop:'Consulta el avance por cupo y valida cada etapa del lote.',adminCash:'Aperturas y cierres declarativos por empresa.',companies:'Estructura organizativa y origen del stock.',identity:'Acceso efectivo y asignaciones independientes por sede.',audit:'Trazabilidad de cambios de la simulación.',sale:'Prepara, cotiza y confirma una venta de stock.',posOrders:'Retoma pedidos y gestiona pagos y entregas de esta sede.',posCash:'Control del efectivo de tu sede.'};
+const views={workshop,home:dashboard,catalog,customers,orders,inventory,manufacturing,adminCash,companies:companySettings,identity,audit,sale:posSale,posOrders,posCash};const desc={home:'Visibilidad y acciones según tu contexto de trabajo.',catalog:'Productos compartidos, variantes y ofertas independientes.',customers:'Directorio global de clientes.',orders:'Preparación comercial sin afectar existencias ni caja.',inventory:'Control físico, reservas y movimientos por origen.',manufacturing:'Configura las rutas y recetas para el taller.',workshop:'Consulta el avance por cupo y valida cada etapa del lote.',adminCash:'Aperturas y cierres declarativos por empresa.',companies:'Estructura organizativa y origen del stock.',identity:'Acceso efectivo y asignaciones independientes por sede.',audit:'Trazabilidad de cambios de la simulación.',sale:'Vende desde stock o asigna cupos de producción.',posOrders:'Retoma pedidos y gestiona pagos y entregas de esta sede.',posCash:'Control del efectivo de tu sede.'};
  labels.settings='Configuración del taller';
  icons.settings='M4 6h4m4 0h8M4 18h9m4 0h3M4 12h12m4 0h0M8 4h4v4H8zM13 16h4v4h-4zM16 10h4v4h-4z';
  views.settings=settings;
@@ -1387,7 +1404,7 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
    fabrication.bomVersion=''
   },'Sellar versión')
  }
- function orderModal(id){let o=by(S.orders,id);if(!site()||o?.site!==site().id)throw Error('Pedido fuera de tu sede.');if(o.status==='draft'){cart=o.items.map(i=>({...i}));draftId=id;quotation=null;go('sale');return}let c=M.openCash(S,site().id);modal('Pedido '+esc(o.id),`<div class="row">${status(o)}${tag(o.delivered?'Entregado':balance(o)===0?'Saldo cero · listo para entregar':'Saldo pendiente',balance(o)?'warn':'')}</div><div class="divider"></div>${table(['SKU','Cantidad','Precio fijo','Total'],o.items.map(i=>[esc(i.sku),fmt(i.qty),money(i.price),money(i.total)]))}<div class="grid" style="margin-top:14px">${metric('Total',money(o.total),'Confirmado','orders')}${metric('Abonado',money(paid(o)),'Pagos registrados','posCash')}${metric('Saldo',money(balance(o)),'Pendiente','posCash')}</div><h3>Abonos</h3>${table(['Fecha','Importe','Caja'],o.payments.map(p=>[date(p.date),money(p.amount),esc(p.cash)]))}${o.delivered?info('Entregado el '+date(o.delivered)):balance(o)>0?(c?form(field('Abono en efectivo (COP)','amount',balance(o)/100,'number',true,'min="0.01" step="0.01"')):warn('Abre caja para registrar abonos.')):info('Saldo cero. Registra la entrega para consumir las reservas y descontar el físico.')}`,d=>{if(o.delivered||balance(o)>0&&!c)return;if(balance(o)>0)commit('pos.pay',{id,amount:d.amount},'Abono registrado.');else commit('pos.deliver',{id},'Entrega registrada. Reservas consumidas y stock descontado.')},o.delivered||balance(o)>0&&!c?'Cerrar':balance(o)>0?'Registrar abono':'Registrar entrega')}
+ function orderModal(id){let o=by(S.orders,id);if(!site()||o?.site!==site().id)throw Error('Pedido fuera de tu sede.');if(o.status==='draft'){cart=o.items.map(i=>({...i}));draftId=id;quotation=null;go('sale');return}let c=M.openCash(S,site().id),pending=awaitingProduction(o);modal('Pedido '+esc(o.id),`<div class="row">${status(o)}${tag(o.delivered?'Entregado':pending?'Pendiente de producción':balance(o)===0?'Saldo cero · listo para entregar':'Saldo pendiente',balance(o)?'warn':'')}</div><div class="divider"></div>${orderProgress(o)}${table(['SKU','Cantidad','Precio fijo','Total'],o.items.map(i=>[esc(i.sku),fmt(i.qty),money(i.price),money(i.total)]))}<div class="grid" style="margin-top:14px">${metric('Total',money(o.total),'Confirmado','orders')}${metric('Abonado',money(paid(o)),'Pagos registrados','posCash')}${metric('Saldo',money(balance(o)),'Pendiente','posCash')}</div><h3>Abonos</h3>${table(['Fecha','Importe','Caja'],o.payments.map(p=>[date(p.date),money(p.amount),esc(p.cash)]))}${o.delivered?info('Entregado el '+date(o.delivered)):balance(o)>0?(c?form(field('Abono en efectivo (COP)','amount',balance(o)/100,'number',true,'min="0.01" step="0.01"')):warn('Abre caja para registrar abonos.')):pending?info('Saldo cero. La entrega se habilita al completar todos los cupos.'):info('Saldo cero. Registra la entrega para consumir las reservas y descontar el físico.')}`,d=>{if(o.delivered||balance(o)>0&&!c||pending&&!balance(o))return;if(balance(o)>0)commit('pos.pay',{id,amount:d.amount},'Abono registrado.');else commit('pos.deliver',{id},'Entrega registrada. Reservas consumidas y stock descontado.')},o.delivered||balance(o)>0&&!c||pending&&!balance(o)?'Cerrar':balance(o)>0?'Registrar abono':'Registrar entrega')}
  function selectFabrication(action,id){
   const field=action.slice(4);
   if(field==='product'&&fabricationScope().p?.id===id)return;
@@ -1403,17 +1420,17 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
   render();
   root.querySelector(`[data-action="${action}"][data-id="${CSS.escape(id)}"]`)?.focus({preventScroll:true})
  }
- let jobId='';
- function plate(plan,refs){
+ let jobId='',queueProduct='';
+ function plate(plan,refs,target=refs.length){
   const {layout,cols,rows,w,h,capacity,repeats,runs,sheets,waste}=plan;
   const {sheetW,sheetH,margin,bleed,gap,width,height}=layout;
   const dx=w+2*bleed,dy=h+2*bleed,used=refs.length*repeats;
   const cells=capacity<=1600?Array.from({length:capacity},(_,i)=>{
-   const x=margin+i%cols*(dx+gap),y=margin+Math.floor(i/cols)*(dy+gap);
+   const x=margin+i%cols*(dx+gap),y=margin+Math.floor(i/cols)*(dy+gap),occupied=i<target*repeats&&i%target<refs.length;
    return `<g transform="translate(${x} ${y})">
     <rect width="${dx}" height="${dy}" fill="#e4e7eb"/>
-    <rect x="${bleed}" y="${bleed}" width="${w}" height="${h}" fill="${i<used?'#fff':'#e4e7eb'}" stroke="#646e7a" stroke-width="${Math.min(w,h)/55}"/>
-    <text x="${dx/2}" y="${dy/2}" text-anchor="middle" dominant-baseline="central" font-size="${Math.min(w,h)*.3}">${i<used?1+i%refs.length:'–'}</text>
+    <rect x="${bleed}" y="${bleed}" width="${w}" height="${h}" fill="${occupied?'#fff':'#e4e7eb'}" stroke="#646e7a" stroke-width="${Math.min(w,h)/55}"/>
+    <text x="${dx/2}" y="${dy/2}" text-anchor="middle" dominant-baseline="central" font-size="${Math.min(w,h)*.3}">${occupied?1+i%target:'–'}</text>
    </g>`
   }).join(''):'';
   return `<div class="plate">
@@ -1423,7 +1440,7 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
     <p>${fmt(runs)} de tiraje + ${fmt(sheets-runs)} de merma · ${waste.toFixed(1)} % de área no entregada</p>
     <small>Pieza ${width} × ${height} mm · sangrado ${bleed} · margen ${margin} · separación ${gap} mm</small>
     <p>${repeats} posiciones por diseño · ${capacity-used} libres</p>
-    <small>${refs.map((r,i)=>`${i+1} · ${esc(r)}`).join('<br>')}</small>
+    <small>${refs.slice(0,6).map((r,i)=>`${i+1} · ${esc(r)}`).join('<br>')}${refs.length>6?`<br>+ ${refs.length-6} cupos más`:''}</small>
    </div></div>`
  }
  function livePreview(draw){
@@ -1471,7 +1488,30 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
    (steps.length?table(['Proceso','Etapa','Máquina','Acción'],steps.map(s=>[
     `${esc(s.process)} v${s.version}`,esc(s.name),machineText(s.machine),btn(s.machine?'Cambiar':'Asignar','stage.select',s.key,'small')
    ])):info('Configura la ruta de fabricación para poder asignar máquinas.'))+'</div>',btn('Gestionar máquinas','setup.machines')+btn('Ver ruta','setup.route',v.sku));
-  return sizes+stations+sheetPanel(v,true,steps.length&&!stale.length&&(v.layout||S.boms.some(b=>b.sku===setupSku)))+machines
+  const flow=p.type==='sellable'?panel('Ventas a producción',p.flow?
+   `<b>Cola activa · ${esc(p.name)}</b><p>Referencia: ${esc(p.flow.sku)} · ${p.flow.target?fmt(p.flow.target)+' cupos como máximo':'Capacidad completa de la plancha'}</p>
+    <small>Las variantes sin configuración propia usan la plancha y los equipos de referencia. Los formatos incompatibles se encolan por separado.</small>`:
+   'Venta desde existencias. Activa la fabricación por pedido cuando tengas una ruta, una impresora y un pliego.',
+   btn(p.flow?'Configurar cola':'Activar cola','flow.edit',p.id)+(p.flow?btn('Ver cola','flow.view',p.id)+btn('Desactivar','flow.off',p.id,'small') :'')):'';
+  return sizes+flow+stations+sheetPanel(v,true,steps.length&&!stale.length&&(v.layout||S.boms.some(b=>b.sku===setupSku)))+machines
+ }
+ function flowEditor(id){
+  const p=by(S.products,id),choices=p.variants.filter(v=>v.active).map(v=>[v.sku,`${v.name} · ${v.sku}`]);
+  modal('Ventas a producción · '+esc(p.name),
+   '<p>Al confirmar en POS, cada unidad de este producto ocupa un cupo en vez de reservar stock. Elige la variante de referencia para las demás presentaciones.</p>'+
+   recordPicker('Variante de referencia','sku',choices,p.flow?.sku||setupSku)+
+   field('Máximo de cupos por plancha · vacío usa toda la capacidad','target',p.flow?.target||'','number',false,'min="1" step="1"')+
+   '<div data-preview aria-live="polite"></div><small>El cambio aplica a nuevas planchas. Las que ya están en cola conservan su configuración.</small>',
+   d=>commit('flow.save',{...d,product:id}),'Guardar cola');
+  livePreview(d=>{
+   const preview=M.apply(S,session,'flow.save',{...d,product:id}).state;
+   return choices.map(([sku,name])=>{
+    try{
+     const spec=M.flowProfile(preview,sku);
+     return `<p>${esc(name)} · ${spec.target} cupos · ${spec.capacity} posiciones</p>`
+    }catch(e){return warn(esc(name)+': '+esc(e.message))}
+   }).join('')
+  })
  }
  function sizeEditor(scope){
   const v=M.variant(S,setupSku),base=scope==='base',size=base?v.product.size:v.size||v.product.size;
@@ -1549,14 +1589,75 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
    return (j.plan?plate(j.plan,j.refs):'')+`<p>${j.refs.length} cupos · ${fmt(j.units)} unidades${j.plan?' · '+fmt(j.units*j.plan.layout.pieces)+' piezas':''}</p>${inputList(j)}<p>${j.steps.map(s=>esc(s.name)+(s.machine?' · '+machineText(s.machine):'')).join(' → ')}</p>`
   })
  }
+ function queueEditor(id){
+  const line=by(S.queues,id);
+  const list=M.variants(S).filter(v=>v.active&&v.product.active&&v.product.flow&&(!queueProduct||queueProduct===v.product.id));
+  const choices=list.map(v=>[v.sku,vname(v.sku)+' · '+v.sku]);
+  const sites=S.sites.filter(x=>x.active&&(context==='*'||x.company===context));
+  const selected=list.find(v=>v.sku===v.product.flow.sku)||list[0];
+  modal(line?'Ajustar plancha · '+esc(id):'Programar plancha',
+   (line?`<p>${esc(vname(line.sku))} · ${line.slots.length} cupos vendidos. El ajuste conserva las ventas.</p>`:
+    `<p>Las ventas compatibles ocuparán primero las planchas pendientes, en orden de creación. Al llenarse se abre la siguiente.</p>
+    ${recordPicker('Producto y variante','sku',choices,selected?.sku)}
+    ${sel('Sede de origen','site',opts(sites),sites.find(x=>x.company==='sc')?.id)}`)+
+   form(field('Nombre de la plancha','name',line?.name||'Próximo turno')+
+    field('Cupos · vacío usa la configuración','target',line?.target||'','number',!!line,`min="${line?.slots.length||1}" step="1"`))+
+   '<div data-preview aria-live="polite"></div>',d=>{
+    commit(line?'queue.update':'queue.add',{...d,id,target:d.target||undefined});jobId=''
+   },line?'Guardar cupos':'Programar');
+  livePreview(d=>{
+   if(!line&&!d.sku)throw Error('Configura primero un producto con ventas a producción.');
+   const spec=line||M.flowProfile(S,d.sku),target=Number(d.target||spec.target);
+   if(target>spec.capacity||target<(line?.slots.length||1))throw Error('Revisa los cupos vendidos y la capacidad física.');
+   const plan=M.impose(spec.profile.layout,target);
+   return info(`${esc(spec.profile.steps.find(x=>x.machine?.kind==='print').machine.name)} · ${spec.capacity} posiciones · ${target} cupos · ${plan.repeats} posiciones por diseño · ${fmt(plan.sheets)} pliegos al completar.`)
+  })
+ }
+ function queuePanel(lines){
+  const products=S.products.filter(p=>p.flow||lines.some(l=>l.product===p.id));
+  const list=lines.filter(l=>!queueProduct||l.product===queueProduct);
+  const pick=recordPicker('Producto en cola','queueProduct',[['','Todos los productos'],...opts(products)],queueProduct);
+  const rows=list.map(l=>{
+   const reason=M.waitReason(S,l),machine=l.profile.steps.find(x=>x.machine?.kind==='print').machine;
+   return [`<b>${esc(by(S.products,l.product).name)}</b><br>${esc(l.id)} · ${esc(l.name)}<br><small>${esc(cname(l.company))}</small>`,
+    `${machineText(machine)}<br><small>${l.profile.layout.width} × ${l.profile.layout.height} mm</small>`,
+    `<b>${l.slots.length} / ${l.target}</b><progress aria-label="Cupos ocupados" value="${l.slots.length}" max="${l.target}"></progress>`,
+    !l.ready?tag(l.slots.length?'Recibiendo ventas':'Programada','neutral'):reason?tag('Llena · en espera','warn')+`<br><small>${esc(reason)}</small>`:tag('Lista para iniciar','passed'),
+    btn('Ver plancha','queue.open',l.id,'small')]
+  });
+  return panel('Colas por producto',`<div class="queue-list">${pick}
+   <p class="panel-note">Cada venta confirmada ocupa cupos del mismo producto. Las planchas llenas pasan al operario en orden de llenado por impresora.</p>
+   ${rows.length?table(['Producto y plancha','Máquina','Cupos','Estado','Acción'],rows):empty('Sin planchas pendientes','La primera venta por cupos abrirá la cola automáticamente.')}</div>`,
+   can('job:start')?btn('Programar plancha','queue.add','','primary',!products.length):'')
+ }
+ function queueDetails(line){
+  const job=M.queuedJob(S,line),reason=M.waitReason(S,line),machine=line.profile.steps.find(x=>x.machine?.kind==='print').machine;
+  const manage=can('job:start'),operate=can('job:pass');
+  const actions=(operate&&line.ready?btn('Iniciar producción','queue.start',line.id,'primary',!!reason):'')+
+   (manage&&!line.ready?btn('Ajustar cupos','queue.edit',line.id):'')+
+   (manage&&!line.slots.length?btn('Retirar','queue.remove',line.id,'small danger'):'');
+  return link('← Volver a las colas','job.open')+panel(`${esc(line.id)} · ${esc(line.name)}`,
+   `<b>${esc(by(S.products,line.product).name)} · ${esc(cname(line.company))}</b>
+   <p>${machineText(machine)} · ${esc(by(S.locations,line.origin.loc).name)} · ${line.slots.length} de ${line.target} cupos</p>
+   ${reason?info(esc(reason)):tag('Lista para iniciar','passed')}
+   ${plate(job.plan,job.refs,line.target)}
+   <p>${job.steps.map(x=>esc(x.name)).join(' → ')}</p>
+   <small>Consumo previsto al llenar: ${fmt(job.plan.sheets)} pliegos de ${esc(vname(line.profile.material))}. La receta adicional depende de las variantes vendidas.</small>`,actions)+
+   panel('Cupos de venta',line.slots.length?table(['Posición','Pedido','Variante','SKU','Unidad'],line.slots.map((slot,i)=>[
+    i+1,esc(slot.order),esc(M.variant(S,slot.sku).name),esc(slot.sku),slot.unit
+   ])):info('Esta plancha está esperando ventas.'))
+ }
  function workshop(){
-  const jobs=S.jobs.filter(j=>context==='*'||j.company===context),j=by(jobs,jobId);
+  const inContext=x=>context==='*'||x.company===context;
+  const lines=S.queues.filter(inContext),line=by(lines,jobId);
+  if(line)return queueDetails(line);
+  const jobs=S.jobs.filter(inContext),j=by(jobs,jobId);
   if(!j){
-   const rows=jobs.filter(j=>searchText([j.id,j.refs.join(' '),j.sku,vname(j.sku)].join(' ')).includes(searchText(filter))).reverse();
-   return panel('Lotes de producción',`<input type="search" id="filter" aria-label="Buscar lote, cupo o SKU" placeholder="Buscar lote, cupo o SKU" value="${esc(filter)}">`+
+   const rows=jobs.filter(j=>(!queueProduct||M.variant(S,j.sku).product.id===queueProduct)&&searchText([j.id,j.line,j.refs.join(' '),j.sku,vname(j.sku)].join(' ')).includes(searchText(filter))).reverse();
+   return queuePanel(lines)+panel('Lotes de producción',`<input type="search" id="filter" aria-label="Buscar lote, cupo o SKU" placeholder="Buscar lote, cupo o SKU" value="${esc(filter)}">`+
     (jobs.length?table(['Lote','Cupos','Variante','Proceso actual','Avance','Acción'],rows.map(j=>{
      const step=j.steps[j.index];
-     return [`<b>${esc(j.id)}</b><br>${esc(cname(j.company))}`,esc(j.refs.join(' · ')),esc(vname(j.sku)),
+     return [`<b>${esc(j.id)}</b><br>${esc(cname(j.company))}`,j.line?`${esc(j.line)} · ${j.units} cupos`:esc(j.refs.join(' · ')),j.line?esc([...new Set(j.outputs.map(o=>vname(o.sku)))].join(' / ')):esc(vname(j.sku)),
       step?`${esc(step.process)} · ${esc(step.name)} ${j.issue?tag('Caso abierto','warn'):''}`:tag('Terminado'),`${j.index} / ${j.steps.length}`,btn('Abrir','job.open',j.id)]
     })):empty('Sin lotes','Planificación puede iniciar un lote con el ejemplo SC-MILLAR.')),
     can('job:start')?btn('Nueva producción','job.new','','primary'):'')
@@ -1566,8 +1667,9 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
    ${j.issue?warn('Caso abierto: '+esc(j.issue)):step.controls.map(t=>`<p>○ ${esc(t)}</p>`).join('')}
    ${operate?`<div class="actions">${j.issue?btn('Resolver caso','job.resolve',j.id,'primary'):btn('Validar etapa','job.pass',j.id,'primary')+btn('Abrir caso','job.issue',j.id)}</div>`:info('Pendiente de validación por el operario.')}`:tag('Terminado · ingreso registrado en Kardex');
   return link('← Todos los lotes','job.open')+
-   panel(esc(j.id)+' · '+esc(cname(j.company)),`<b>${esc(vname(j.sku))} · ${fmt(j.units)} unidades</b>
-    <p>${esc(j.sku)} · ${esc(j.refs.join(' · '))} · ${fmt(j.qty)} por cupo</p>${j.size?`<small>${sizeText(j.size)}</small>`:''}${active}`)+
+   panel(esc(j.id)+' · '+esc(cname(j.company)),`<b>${j.line?esc(by(S.products,j.product).name)+' · '+esc(j.line):esc(vname(j.sku))} · ${fmt(j.units)} unidades</b>
+    ${j.line?`<p>${esc(j.name)}</p>`:`<p>${esc(j.sku)} · ${esc(j.refs.join(' · '))} · ${fmt(j.qty)} por cupo</p>`}${j.size?`<small>${sizeText(j.size)}</small>`:''}${active}`)+
+   (j.line?panel('Cupos de venta',table(['Posición','Pedido','SKU','Unidad','Ruta','Receta'],j.slots.map((slot,i)=>[i+1,esc(slot.order),esc(slot.sku),slot.unit,'v'+slot.routeVersion,slot.bomVersion?'v'+slot.bomVersion:'—']))):'')+
    panel('Etapas',table(['Proceso','Etapa','Estado','Controles'],j.steps.map((s,i)=>[
     `${esc(s.process)} v${s.version}`,esc(s.name)+(s.machine?`<br><small>${machineText(s.machine)}</small>`:''),s.approval?tag('✓ Aprobada','passed'):tag(i===j.index?'En curso':'Pendiente','neutral'),
     s.controls.map(t=>s.approval?`<span class="passed">✓ ${esc(t)}</span>`:esc(t)).join('<br>')])) )+
@@ -1590,7 +1692,18 @@ function priceHistory(id){let [company,ch]=id.split('|'),o=M.offer(S,sku,company
   }
  }
  function handle(a,id){notice=null;let p=detail?by(S.products,detail):null;switch(a){
- case 'nav':jobId='';go(id);return;case 'menu':menuOpen=!menuOpen;break;case 'dismiss':break;case 'login':login();return;
+ case 'nav':jobId='';queueProduct='';go(id);return;case 'menu':menuOpen=!menuOpen;break;case 'dismiss':break;case 'login':login();return;
+ case 'flow.edit':flowEditor(id);return;
+ case 'flow.off':confirm('Desactivar cola','Las nuevas ventas volverán a requerir existencias disponibles.','flow.save',{product:id,disable:true});return;
+ case 'flow.view':jobId='';queueProduct=id;go('workshop');return;
+ case 'queue.add':case 'queue.edit':queueEditor(id);return;
+ case 'queue.open':jobId=id;window.scrollTo(0,0);break;
+ case 'queue.remove':modal('Retirar plancha vacía','Se quitará esta programación de la cola.',()=>{commit('queue.remove',{id});jobId=''},'Retirar');return;
+ case 'queue.start':{
+  const j=M.queuedJob(S,by(S.queues,id));
+  modal('Iniciar producción · '+esc(id),`<p>Se descontarán los siguientes materiales:</p>${inputList(j)}`+area('Observaciones de inicio','note'),
+   d=>{jobId=commit('queue.start',{id,note:d.note},'Plancha iniciada. Consumo registrado en Kardex.')},'Iniciar y descontar');return
+ }
  case 'logout':endSession();break;
  case 'help':showGuide(root,guideStep===null?Math.max(0,workspacePages().findIndex(item=>item[0]===pane)):null,true);return;
  case 'reset':if(!owner())return;modal('Reiniciar demo','<p>Se perderán los cambios locales y se recuperarán los datos iniciales.</p>',()=>{S=M.initial();try{localStorage.removeItem('perfectwork-demo-v2')}catch{}startSession('u0',null)},'Reiniciar');return;
@@ -1694,7 +1807,7 @@ case 'cart.remove':cart=cart.filter(i=>i.sku!==id);break;
 case 'pos.save':saveDraft();cart=[];draftId=null;quotation=null;page='posOrders';pane='drafts';guideStep=null;break;
 case 'pos.quote':saveDraft();quotation=M.quote(S,actor(),draftId);notice={text:'Cotización calculada. Revisa el total antes de confirmar.'};break;
 case 'quote.edit':quotation=null;break;
-case 'pos.confirm':commit('pos.confirm',{id:draftId,quote:quotation},'Pedido confirmado. El stock quedó reservado.');cart=[];draftId=null;quotation=null;page='posOrders';pane='confirmed';guideStep=null;break;
+case 'pos.confirm':commit('pos.confirm',{id:draftId,quote:quotation},quotation.items.some(i=>i.produce)?'Venta confirmada. Cupos asignados a producción.':'Pedido confirmado. El stock quedó reservado.');cart=[];draftId=null;quotation=null;page='posOrders';pane='confirmed';guideStep=null;break;
 case 'posOrder':orderModal(id);return;
 }render()}
 function guarded(a,id){try{handle(a,id)}catch(e){notice={error:true,text:e.message||String(e)};render()}}

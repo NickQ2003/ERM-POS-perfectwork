@@ -291,6 +291,32 @@ with sync_playwright() as p:
   expect(page.locator('main')).to_contain_text('Terminado · ingreso registrado')
   assert state()['jobs'][-1]['index']==4
  test('Imagen aislada por SKU, plancha y taller con dos perfiles',production)
+ def sale_queue():
+  login('u0');nav('settings');click('flow.edit');fill('target',2);submit()
+  login('planner');nav('workshop');click('queue.add');fill('name','Turno QA');submit()
+  expect(page.locator('.queue-list')).to_contain_text('Turno QA')
+  login('u2','s2');nav('sale');click('cart.add','SC-MILLAR');click('cart.add','SC-MILLAR-B')
+  click('pos.quote');click('pos.confirm')
+  oid=state()['orders'][-1]['id']
+  click('posOrder',oid);expect(page.locator('dialog')).to_contain_text('Plancha llena');submit()
+  click('posOrder',oid);expect(page.locator('dialog [type=submit]')).to_have_text('Cerrar');submit()
+  login('press');nav('workshop')
+  expect(page.locator('.queue-list')).to_contain_text('Lista para iniciar')
+  expect(page.locator('[data-action="queue.add"]')).to_have_count(0)
+  for width in (320,768,1440):
+   page.set_viewport_size({'width':width,'height':920})
+   assert page.evaluate('document.documentElement.scrollWidth<=window.innerWidth'),width
+  click('queue.open')
+  expect(page.locator('main')).to_contain_text(oid)
+  click('queue.start');submit()
+  for _ in range(4):
+   click('job.pass');fill('note','Validado')
+   for c in page.locator('dialog input[type=checkbox]').all():c.check()
+   submit()
+  login('u2','s2');nav('posOrders');page.locator('[data-pane=confirmed]').click();click('posOrder',oid)
+  expect(page.locator('dialog [type=submit]')).to_have_text('Registrar entrega');submit()
+  assert state()['orders'][-1]['delivered']
+ test('Venta → plancha compartida → operario → entrega',sale_queue)
  assert not errors,errors
  print('PASS Sin errores JavaScript no capturados',flush=True);results.append(('PASS','Sin errores JavaScript no capturados'))
  b.close()

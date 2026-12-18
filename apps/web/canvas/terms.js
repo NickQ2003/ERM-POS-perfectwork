@@ -1,6 +1,9 @@
 // Las definiciones son comunes a la ficha, las tablas y los formularios.
 const terms=(()=>{
  const glossary={
+  'Colas por producto':['Planchas que esperan ventas o un turno de máquina.','Solo se agrupan variantes compatibles del mismo producto, empresa y origen de inventario. La primera plancha llena de una impresora se inicia primero.'],
+  'Ventas a producción':['Cada unidad vendida en el POS ocupa un cupo al confirmar.','Los cupos se asignan en orden. Al terminar la producción, el inventario queda reservado para cada pedido.'],
+  'Cupos de venta':['Un cupo representa una unidad comercial, por ejemplo un millar de tarjetas.','Una misma venta puede ocupar varias planchas. Para entregarla se deben completar todos sus cupos.'],
   'Producto y tamaño':['El tamaño base se comparte entre las variantes del producto.','Un tamaño propio sustituye al de la base solo en el SKU seleccionado. Las medidas se expresan en milímetros.'],
   'Máquinas por etapa':['Relaciona una etapa activa de la ruta de este SKU con un equipo del taller.','Solo una impresora determina la plancha. Las máquinas auxiliares se muestran en el lote sin duplicar el consumo.'],
   'Máquinas':['Equipos reutilizables en varias rutas.','El máximo de entrada limita el pliego. Los parámetros de la impresora se combinan con el tamaño de la pieza para calcular el tiraje.'],

@@ -59,9 +59,18 @@ En **Gestionar máquinas** registra impresoras y equipos auxiliares. Una impreso
 3. **Planificación de producción** → **Producción** → **Nueva producción**. Probar `SC-MILLAR`, dos referencias únicas en líneas separadas y una unidad por cupo. Cada referencia representa un diseño, sin enlace automático a POS. El ejemplo usa parámetros ilustrativos de máquina y papel. La cuadrícula uniforme compara dos orientaciones si se permite el giro. Por eje caben `floor((pliego − 2 × margen + separación) / (pieza + 2 × sangrado + separación))`. Cada diseño ocupa `floor(capacidad / cupos)` posiciones; el tiraje y luego los pliegos adicionales se redondean hacia arriba. El área no entregada incluye recortes, excedentes y merma.
 4. Iniciar fija el plan y descuenta los insumos disponibles. **Operario de producción** → abrir el lote, resolver cualquier caso y confirmar todos los controles con descripción. La última aprobación ingresa unidades terminadas. Revisar ambos movimientos por número de lote en Kardex.
 
+### Ventas automáticas y colas
+
+En **Configuración del taller → Ventas a producción**, activa el producto y selecciona un SKU de referencia con plancha, ruta e impresora. Sin límite explícito se utiliza la capacidad física. Las variantes sin pliego o equipos propios toman esos datos de referencia. El precio y la publicación POS se configuran por SKU y empresa. Los dos SKU `SC-MILLAR` y `SC-MILLAR-B` están publicados en Supercupos con precios ficticios.
+
+- Al **confirmar** en POS, cada unidad entera abre un cupo. Un borrador o cotización no entra en cola. El pedido puede combinar reservas normales y producción. Los borradores administrativos no son ventas.
+- **Planificación → Producción → Programar plancha** crea líneas futuras con nombre, origen y cupos. Se llena primero la más antigua compatible; el exceso abre otra automáticamente. La clave de agrupación incluye producto, empresa, titular, almacén, papel, geometría, tiraje, etapas y equipos versionados. Los distintos SKU conservan sus recetas y pedidos. Cambiar parámetros no reescribe una línea anterior. Si ya no recibirá ventas, ajusta sus cupos a los vendidos. Solo se pueden retirar líneas vacías.
+- **Operario → Producción → Ver plancha** permite iniciar la primera llena por impresora. La máquina queda ocupada hasta finalizar el lote. Se consumen pliegos una sola vez más los componentes BOM de cada unidad. Al terminar se reservan las salidas por pedido y SKU. La entrega exige todas las reservas y saldo cero.
+- **Nueva producción** sigue disponible para trabajos manuales externos a la cola. Las pruebas en perfiles distintos deben hacerse en una misma pestaña.
+
 ## Pruebas ejecutadas
 
-- `node --test test_model.js test_workshop.js` — modelo, planchas, permisos, casos y movimientos.
+- `node --test test_model.js test_workshop.js test_queues.js` — modelo, planchas, permisos, casos, colas y movimientos.
 - `python test_browser.py` y `python test_canvas.py` — recorridos con Playwright sobre el HTML generado.
 - El ZIP original incluye los registros `model-results.txt`, `browser-results.txt` y `canvas-results.txt`.
 - Para reproducir las pruebas de navegador se necesita Python, Playwright y Chromium. Ajuste `executable_path` de `test_browser.py` a la instalación local si no existe `/usr/bin/chromium`.
