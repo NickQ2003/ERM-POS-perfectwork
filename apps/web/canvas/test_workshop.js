@@ -73,6 +73,7 @@ act(owner,'stage.assign',{sku:data.sku,key:'w2:1:imp',machine:''});
 assert.equal(next().plan.layout.margin,40);
 assert.equal(job().steps[2].machine.name,'Offset 01');
 const legacy=M.initial();
+delete legacy.queues;
 delete legacy.machines;
 const sample=legacy.products.find(x=>x.id==='cup');
 delete sample.size;

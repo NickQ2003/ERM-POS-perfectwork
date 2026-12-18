@@ -8,6 +8,20 @@ const PerfectWorkModel=(()=>{
  const seed=()=>({seq:100,companies:[{id:'pw',name:'PerfectWork',kind:'Minorista'},{id:'sc',name:'Supercupos',kind:'Mayorista'}],owners:[{id:'t1',name:'Titular de ejemplo'}],locations:[{id:'l1',name:'Almacén central'},{id:'l2',name:'Almacén auxiliar'}],sites:[{id:'s1',name:'Sede PerfectWork',company:'pw',owner:'t1',loc:'l1',active:true},{id:'s2',name:'Sede Supercupos',company:'sc',owner:'t1',loc:'l1',active:true}],roles:[{id:'r1',name:'Lectura de caja PW',grants:[{perm:'cash:read',company:'pw'}]},{id:'r2',name:'Lectura de identidad',grants:[{perm:'users:read',company:'*'},{perm:'roles:read',company:'*'}]},{id:'r3',name:'Operación POS',grants:[]}],users:[{id:'u0',name:'Administración global',email:'owner@demo.local',owner:true,active:true,roles:[]},{id:'u1',name:'Andrea · Caja',email:'andrea@demo.local',active:true,roles:['r3']},{id:'u2',name:'Mateo · Supervisor',email:'mateo@demo.local',active:true,roles:['r3']},{id:'u3',name:'Laura · Finanzas',email:'laura@demo.local',active:true,roles:['r1']},{id:'u4',name:'Camila · Identidad',email:'camila@demo.local',active:true,roles:['r2']}],assignments:[{user:'u1',site:'s1',profile:'cajero'},{user:'u2',site:'s1',profile:'supervisor'},{user:'u2',site:'s2',profile:'cajero'},{user:'u0',site:'s2',profile:'supervisor'}],categories:[{id:'c1',name:'Impresión comercial',active:true},{id:'c2',name:'Gran formato',active:true},{id:'c3',name:'Materiales',active:true}],attributes:[{id:'a1',name:'Acabado',active:true}],products:[{id:'p1',name:'Tarjetas de presentación',type:'sellable',desc:'Pack de 100 tarjetas de presentación.',active:true,categoryIds:['c1'],images:[],variants:[{sku:'DEMO-TAR-001',name:'Mate · 100 unidades',active:true},{sku:'DEMO-TAR-002',name:'Brillante · 100 unidades',active:true}]},{id:'p2',name:'Pendón publicitario',type:'sellable',desc:'Impresión de gran formato bajo pedido.',active:true,categoryIds:['c2'],images:[],variants:[{sku:'DEMO-PEN-001',name:'80 × 120 cm',active:true}]},{id:'p3',name:'Lona para impresión',type:'raw_material',desc:'Insumo por metro.',active:true,categoryIds:['c3'],images:[],variants:[{sku:'DEMO-LONA-MP',name:'Lona estándar',active:true}]},{id:'p4',name:'Stickers adhesivos',type:'sellable',desc:'Pack de 50 unidades.',active:true,categoryIds:['c1'],images:[],variants:[{sku:'DEMO-STK-001',name:'Troquel estándar',active:true}]}],offers:[],balances:[{owner:'t1',loc:'l1',sku:'DEMO-TAR-001',physical:100},{owner:'t1',loc:'l1',sku:'DEMO-TAR-002',physical:35},{owner:'t1',loc:'l1',sku:'DEMO-PEN-001',physical:0},{owner:'t1',loc:'l1',sku:'DEMO-LONA-MP',physical:45},{owner:'t1',loc:'l1',sku:'DEMO-STK-001',physical:8},{owner:'t1',loc:'l2',sku:'DEMO-TAR-001',physical:20}],reservations:[],moves:[],customers:[{id:'cl1',name:'Estudio creativo demo',active:true},{id:'cl2',name:'Comercializadora demo',active:true}],orders:[{id:'BOR-0001',company:'pw',channel:'perfectwork_web',site:null,customer:'cl1',status:'draft',items:[{sku:'DEMO-TAR-001',qty:2}],created:now()},{id:'BOR-0002',company:'sc',channel:'pos',site:null,customer:null,status:'draft',items:[{sku:'DEMO-PEN-001',qty:1}],created:now()}],adminCash:[],posCash:[],templates:[{id:'w1',name:'Preparación',versions:[{n:1,steps:[{key:'arte',name:'Revisar arte',enabled:true},{key:'archivo',name:'Preparar archivo',enabled:true}],links:[['arte','archivo']]}]},{id:'w2',name:'Impresión',versions:[{n:1,steps:[{key:'imp',name:'Imprimir',enabled:true},{key:'cal',name:'Control de calidad',enabled:true}],links:[['imp','cal']]}]}],routes:[{product:'p2',sku:null,versions:[{n:1,processes:[{template:'w1',version:1,enabled:true,overrides:{}},{template:'w2',version:1,enabled:true,overrides:{}}]}]}],boms:[{sku:'DEMO-PEN-001',versions:[{n:1,components:[{sku:'DEMO-LONA-MP',qty:1.1,unit:'m'}]}]}],audit:[]});
  function initial(){let s=seed();for(let p of s.products.filter(p=>p.type==='sellable'))for(let v of p.variants)for(let c of s.companies)for(let ch of [c.id==='pw'?'perfectwork_web':'supercupos_web','pos']){let base={'DEMO-TAR-001':12500,'DEMO-TAR-002':15000,'DEMO-PEN-001':75000,'DEMO-STK-001':18000}[v.sku];s.offers.push({sku:v.sku,company:c.id,channel:ch,published:true,prices:[{id:'seed-'+v.sku+c.id+ch,amount:base*(c.id==='sc'?80:100),from:'2020-01-01T00:00:00.000Z',to:null}]})}return upgrade(s)}
  function upgrade(s){
+  if(s.queues)return s;
+  upgradeMachines(s);
+  s.queues=[];
+  const cup=s.products.find(p=>p.id==='cup'),sample=cup?.variants.find(v=>v.sku==='SC-MILLAR');
+  if(sample?.active&&cup.active&&sample.layout&&printingMachine(s,sample)){
+   cup.flow={sku:sample.sku,target:0};
+   if(!variants(s).some(v=>v.sku==='SC-MILLAR-B'))cup.variants.push({sku:'SC-MILLAR-B',name:'Mate · millar · diseño B',active:true});
+   for(const v of cup.variants.filter(v=>['SC-MILLAR','SC-MILLAR-B'].includes(v.sku))){
+    if(!offer(s,v.sku,'sc','pos'))s.offers.push({sku:v.sku,company:'sc',channel:'pos',published:true,prices:[{id:'demo-'+v.sku,amount:3500000,from:'2020-01-01T00:00:00.000Z',to:null}]})
+   }
+  }
+  return s
+ }
+ function upgradeMachines(s){
   if(s.machines)return s;
   upgradeJobs(s);
   s.machines=[
@@ -75,10 +89,72 @@ const PerfectWorkModel=(()=>{
  const openCash=(s,site)=>s.posCash.find(c=>c.site===site&&c.open);
  const order=(s,a,id)=>{let o=get(s.orders,id);if(a.site)check(o.site===a.site.id,'Pedido fuera de tu sede.');else admin(a);return o};
  function lines(s,items,c,ch){check(Array.isArray(items)&&items.length,'Agrega al menos una línea.');let seen=new Set();return items.map(i=>{eligible(s,i.sku,c,ch);check(!seen.has(i.sku),'No repitas un SKU en el pedido.');seen.add(i.sku);return {sku:i.sku,qty:num(i.qty,6,true)}})}
- function quote(s,a,id){pos(a);let o=order(s,a,id);check(o.status==='draft','Solo se cotizan borradores.');let items=o.items.map(i=>{let v=eligible(s,i.sku,o.company,'pos');check(v.product.type==='sellable'&&!s.boms.some(b=>b.sku===i.sku),'SKU no elegible para venta desde stock.');let p=price(s,i.sku,o.company,'pos');return {...i,price:p,total:amount(i.qty,p)}});return {id,items,total:items.reduce((n,i)=>n+i.total,0)}}
+ function quote(s,a,id){
+  pos(a);
+  const o=order(s,a,id);
+  check(o.status==='draft','Solo se cotizan borradores.');
+  const items=o.items.map(i=>{
+   const v=eligible(s,i.sku,o.company,'pos'),produce=!!v.product.flow;
+   check(v.product.type==='sellable'&&(produce||!s.boms.some(b=>b.sku===i.sku)),'SKU no elegible para venta desde stock.');
+   if(produce){
+    check(Number.isInteger(i.qty)&&i.qty<=10000,'Indica un número entero de cupos (máximo 10.000 por línea).');
+    flowProfile(s,i.sku)
+   }
+   const p=price(s,i.sku,o.company,'pos');
+   return {...i,price:p,total:amount(i.qty,p),...(produce?{produce:true}:{})}
+  });
+  return {id,items,total:items.reduce((n,i)=>n+i.total,0)}
+ }
  function route(s,product,sku){let own=s.routes.find(r=>r.product===product&&r.sku===sku),base=s.routes.find(r=>r.product===product&&!r.sku);return {record:own||base||null,inherited:!!sku&&!own&&!!base}}
  function apply(old,session,action,d={}){let s=clone(old),a=actor(s,session),result=null; const item=()=>get(s.products,d.product);const o=()=>order(s,a,d.id); const k=()=>scope(s,d);const assertDraft=x=>check(x.status==='draft','El pedido confirmado no se puede editar.');const ensureActive=v=>check(v.active,'Registro dado de baja.');
  switch(action){
+ case 'flow.save':{
+  admin(a);
+  const p=item();
+  check(p.active&&p.type==='sellable','Selecciona un producto vendible activo.');
+  if(d.disable){
+   check(!s.queues.some(line=>line.product===p.id),'Termina o retira las planchas pendientes antes de desactivar.');
+   delete p.flow
+  }else{
+   check(p.variants.some(v=>v.sku===d.sku&&v.active),'Selecciona una variante del producto.');
+   const target=d.target?num(d.target,0,true):0;
+   p.flow={sku:d.sku,target};
+   check(target<=flowProfile(s,d.sku).capacity,'Los cupos superan la capacidad física de la plancha.')
+  }
+  break
+ }
+ case 'queue.add':case 'queue.update':case 'queue.remove':{
+  check(permit(a,'job:start'),'Sin permiso para planificar.');
+  if(action==='queue.add'){
+   const site=get(s.sites,d.site);ensureActive(site);
+   const profile=flowProfile(s,d.sku);
+   result=newLine(s,profile,site,d.target,d.name,a).id
+  }else{
+   const line=get(s.queues,d.id);
+   if(action==='queue.remove'){
+    check(!line.slots.length,'La plancha ya tiene ventas asignadas.');
+    s.queues=s.queues.filter(x=>x!==line)
+   }
+   else{
+    check(!line.ready,'La plancha ya está llena.');
+    line.target=slotCount(d.target,line.capacity);
+    check(line.target>=line.slots.length,'Ya hay más cupos vendidos que el nuevo límite.');
+    line.name=text(d.name)
+    markReady(s,line)
+   }
+  }
+  break
+ }
+ case 'queue.start':{
+  check(permit(a,'job:pass'),'Sin permiso para iniciar planchas.');
+  const line=get(s.queues,d.id,'Esta plancha ya salió de la cola.');
+  const reason=waitReason(s,line);
+  check(!reason,reason);
+  const job=queuedJob(s,line);
+  result=startJob(s,a,job,d.note);
+  s.queues=s.queues.filter(x=>x!==line);
+  break
+ }
  case 'machine.save':{
   admin(a);
   const old=d.id?get(s.machines,d.id):null,name=text(d.name),kind=old?.kind||d.kind;
@@ -155,10 +231,7 @@ const PerfectWorkModel=(()=>{
  case 'job.start':{
   check(permit(a,'job:start'),'Sin permiso para iniciar producción.');
   const job=prepare(s,d);
-  job.id=result=uid(s,'OP');
-  for(const c of job.inputs)move(s,{...job.origin,sku:c.sku},-c.qty,job.id+' · Consumo',a);
-  job.events=[{actor:a.u.id,date:now(),label:'Inicio y consumo',note:d.note||''}];
-  s.jobs.push(job);
+  result=startJob(s,a,job,d.note);
   break
  }
  case 'job.pass':case 'job.issue':case 'job.resolve':{
@@ -179,7 +252,7 @@ const PerfectWorkModel=(()=>{
     check(step.controls.every((_,i)=>d.checks?.[i]===true),'Completa todos los controles.');
     event.label='Etapa aprobada';
     step.approval={...event,checks:step.controls.map(()=>true)};
-    if(++j.index===j.steps.length)move(s,{...j.origin,sku:j.sku},j.units,j.id+' · Producción terminada',a)
+    if(++j.index===j.steps.length)receiveJob(s,a,j)
    }
   }
   j.events.push(event);
@@ -238,9 +311,30 @@ const PerfectWorkModel=(()=>{
  case 'customer.edit':case 'customer.disable':admin(a);{let c=get(s.customers,d.id);ensureActive(c);if(action==='customer.edit')c.name=text(d.name);else c.active=false;break}
  case 'draft.create':{let company=a.site?a.site.company:d.company,ch=a.site?'pos':d.channel;validChannel(s,company,ch);if(!a.site)admin(a);if(!a.site&&d.customer)ensureActive(get(s.customers,d.customer));let items=lines(s,d.items,company,ch);result=uid(s,a.site?'POS':'BOR');s.orders.push({id:result,company,channel:ch,site:a.site?.id||null,customer:a.site?null:d.customer||null,status:'draft',items,created:now()});break}
  case 'draft.edit':{let x=o();assertDraft(x);if(a.site&&d.expected)check(JSON.stringify(d.expected)===JSON.stringify(x.items),'El borrador cambió. Actualiza antes de editar.');x.items=lines(s,d.items,x.company,x.channel);break}
- case 'pos.confirm':{pos(a);let x=o();assertDraft(x);check(openCash(s,a.site.id),'Abre caja para confirmar.');let proposed=quote(s,a,x.id);check(JSON.stringify(d.quote)===JSON.stringify(proposed),'La cotización cambió; vuelve a cotizar.');for(let i of proposed.items){let r=reserve(s,{owner:a.site.owner,loc:a.site.loc,sku:i.sku},i.qty,x.id+'/'+i.sku,x.id);i.reservation=r.id}x.items=proposed.items;x.total=proposed.total;x.status='confirmed';x.confirmed=now();x.payments=[];x.delivered=null;break}
+ case 'pos.confirm':{
+  pos(a);const x=o();assertDraft(x);check(openCash(s,a.site.id),'Abre caja para confirmar.');
+  const proposed=quote(s,a,x.id);
+  check(JSON.stringify(d.quote)===JSON.stringify(proposed),'La cotización cambió; vuelve a cotizar.');
+  for(const i of proposed.items){
+   if(i.produce)enqueue(s,a,x,i);
+   else i.reservation=reserve(s,{owner:a.site.owner,loc:a.site.loc,sku:i.sku},i.qty,x.id+'/'+i.sku,x.id).id
+  }
+  x.items=proposed.items;x.total=proposed.total;x.status='confirmed';x.confirmed=now();x.payments=[];x.delivered=null;break
+ }
  case 'pos.pay':{pos(a);let x=o(),c=check(openCash(s,a.site.id),'Abre caja para registrar abonos.');check(x.status==='confirmed'&&!x.delivered,'Pedido no disponible para abonos.');let n=cents(d.amount),paid=x.payments.reduce((a,p)=>a+p.amount,0);check(n>0&&n<=x.total-paid,'El abono debe ser positivo y no superar el saldo.');x.payments.push({id:uid(s,'ABO'),amount:n,cash:c.id,date:now()});c.income+=n;break}
- case 'pos.deliver':{pos(a);let x=o();check(x.status==='confirmed'&&!x.delivered,'Pedido no disponible para entrega.');check(x.payments.reduce((a,p)=>a+p.amount,0)===x.total,'El saldo debe ser cero.');for(let i of x.items){let r=get(s.reservations,i.reservation);check(r.status==='active'&&r.qty===i.qty&&r.origin===x.id,'Reserva incompleta o no disponible.');r.status='consumed';move(s,{owner:r.owner,loc:r.loc,sku:r.sku},-r.qty,'Entrega '+x.id,a)}x.delivered=now();break}
+ case 'pos.deliver':{
+  pos(a);const x=o();check(x.status==='confirmed'&&!x.delivered,'Pedido no disponible para entrega.');
+  check(x.payments.reduce((a,p)=>a+p.amount,0)===x.total,'El saldo debe ser cero.');
+  for(const i of x.items){
+   const reservations=(i.produce?i.reservations:[i.reservation]).map(id=>get(s.reservations,id));
+   check(reservations.reduce((n,r)=>n+r.qty,0)===i.qty,'Pedido pendiente de producción.');
+   for(const r of reservations){
+    check(r.status==='active'&&r.sku===i.sku&&r.origin===x.id,'Reserva incompleta o no disponible.');
+    r.status='consumed';move(s,{owner:r.owner,loc:r.loc,sku:r.sku},-r.qty,'Entrega '+x.id,a)
+   }
+  }
+  x.delivered=now();break
+ }
  case 'stock.move':admin(a);{let delta=num(d.qty);check(delta!==0,'Movimiento no puede ser cero.');check(['receipt','out','adjust'].includes(d.kind),'Tipo inválido.');if(d.kind==='receipt')delta=Math.abs(delta);if(d.kind==='out')delta=-Math.abs(delta);move(s,k(),delta,text(d.reason),a);break}
  case 'stock.reserve':admin(a);reserve(s,k(),num(d.qty,6,true),text(d.ref),'manual');break;
  case 'stock.release':admin(a);{let r=get(s.reservations,d.id);check(r.origin==='manual','Reserva de pedido: no liberar desde inventario (guardarraíl propuesto).');check(r.status==='active','La reserva ya no está activa.');r.status='released';break}
@@ -390,6 +484,113 @@ const PerfectWorkModel=(()=>{
   }
   return steps
  }
+ function flowProfile(s,sku){
+  const v=variant(s,sku),p=v.product;
+  check(p.flow&&p.active&&v.active,'Activa la cola de ventas en Configuración del taller.');
+  const base=variant(s,p.flow.sku);
+  check(base.product.id===p.id&&base.active,'Revisa la variante de referencia del producto.');
+  const effective={...v,layout:v.layout||base.layout,size:v.size||p.size||base.size,equipment:v.equipment??base.equipment};
+  const machine=printingMachine(s,effective),steps=stages(s,effective);
+  check(machine&&effective.layout,'Configura una impresora y una plancha para '+sku+'.');
+  check(Object.keys(effective.equipment).every(key=>steps.some(step=>step.key===key)),'Revisa las máquinas de la ruta de '+sku+'.');
+  const material=effective.layout.material,raw=variant(s,material);
+  check(raw.active&&raw.product.active,'Papel inactivo.');
+  const plan=impose(layoutFor(s,effective),1),capacity=plan.capacity;
+  const bom=s.boms.find(b=>b.sku===sku)?.versions.at(-1);
+  check(!bom?.components.some(c=>c.sku===material),'No dupliques el papel en la receta.');
+  const profile={product:p.id,machine:machine.id,material,layout:plan.layout,steps};
+  return {sku,profile,capacity,target:Math.min(p.flow.target||capacity,capacity),bom,
+   routeVersion:route(s,p.id,sku).record.versions.at(-1).n,layoutVersion:effective.layout.n}
+ }
+ function slotCount(n,capacity){
+  const target=num(n,0,true);
+  check(target<=capacity,'Los cupos superan la capacidad de la plancha.');
+  return target
+ }
+ function newLine(s,spec,site,target,name,a){
+  const {sku,profile,capacity}=spec;
+  const line={id:uid(s,'COL'),name:String(name||'').trim()||'Plancha automática',product:profile.product,sku,profile,capacity,
+   target:slotCount(target??spec.target,capacity),company:site.company,origin:{owner:site.owner,loc:site.loc},
+   slots:[],created:now(),actor:a.u.id};
+  s.queues.push(line);
+  return line
+ }
+ function markReady(s,line){
+  if(line.slots.length===line.target){line.ready=++s.seq;line.filled=now()}
+ }
+ function enqueue(s,a,order,item){
+  const spec=flowProfile(s,item.sku),site=a.site,signature=JSON.stringify(spec.profile);
+  const lines=s.queues.filter(l=>!l.ready&&l.company===site.company&&l.origin.owner===site.owner&&l.origin.loc===site.loc&&JSON.stringify(l.profile)===signature);
+  item.reservations=[];item.lines=[];
+  let index=0,remaining=item.qty;
+  while(remaining){
+   const line=lines[index++]||newLine(s,spec,site,undefined,'',a);
+   const count=Math.min(remaining,line.target-line.slots.length);
+   item.lines.push({id:line.id,qty:count});
+   for(let i=0;i<count;i++){
+    line.slots.push({order:order.id,sku:item.sku,unit:item.qty-remaining+i+1,bomVersion:spec.bom?.n,routeVersion:spec.routeVersion,layoutVersion:spec.layoutVersion})
+   }
+   remaining-=count;
+   markReady(s,line)
+  }
+ }
+ function waitReason(s,line){
+  if(!line.ready||line.slots.length!==line.target)return 'Falta llenar la plancha.';
+  const machine=line.profile.machine;
+  const busy=s.jobs.find(j=>j.index<j.steps.length&&j.steps.some(step=>step.machine?.id===machine));
+  if(busy)return 'Máquina ocupada por '+busy.id+'.';
+  const first=s.queues.filter(l=>l.profile.machine===machine&&l.ready).sort((a,b)=>a.ready-b.ready)[0];
+  if(first!==line)return 'Espera el turno de '+first.id+'.';
+  return ''
+ }
+ function queuedJob(s,line){
+  const {profile,slots,target,origin,company}=line;
+  const plan=impose(profile.layout,target),inputs=[{sku:profile.material,qty:plan.sheets,unit:'pliegos'}];
+  const refs=[],outputs=[];
+  for(const slot of slots){
+   const {order,sku,unit,bomVersion}=slot;
+   refs.push(`${order} · ${sku} · ${unit}`);
+   const previous=outputs.find(o=>o.sku===sku&&o.order===order);
+   if(previous)previous.qty++;
+   else outputs.push({order,sku,qty:1});
+   if(!bomVersion)continue;
+   const bom=s.boms.find(b=>b.sku===sku).versions.find(v=>v.n===bomVersion);
+   for(const c of bom.components){
+    const input=inputs.find(x=>x.sku===c.sku&&x.unit===c.unit);
+    if(input)input.qty=q(input.qty+c.qty);
+    else inputs.push({...c})
+   }
+  }
+  return {line:line.id,name:line.name,product:line.product,sku:slots[0]?.sku||line.sku,origin,company,refs,slots,outputs,inputs,qty:1,units:target,
+   plan,steps:clone(profile.steps),index:0,routeVersion:slots[0]?.routeVersion,layoutVersion:slots[0]?.layoutVersion}
+ }
+ function startJob(s,a,job,note){
+  const press=job.steps.find(step=>step.machine?.kind==='print')?.machine;
+  if(press&&!job.line){
+   check(!s.queues.some(l=>l.ready&&l.profile.machine===press.id),'Hay una plancha llena en la cola de esta máquina.');
+   check(!s.jobs.some(j=>j.index<j.steps.length&&j.steps.some(step=>step.machine?.id===press.id)),'Máquina ocupada.')
+  }
+  job.id=uid(s,'OP');
+  for(const c of job.inputs){
+   const raw=variant(s,c.sku),k={...job.origin,sku:c.sku};
+   check(raw.active&&raw.product.active,'Insumo inactivo: '+c.sku);
+   check(balance(s,k).available>=c.qty,'Stock disponible insuficiente: '+c.sku+' · requiere '+c.qty+' '+c.unit);
+   move(s,k,-c.qty,job.id+' · Consumo',a)
+  }
+  job.events=[{actor:a.u.id,date:now(),label:'Inicio y consumo',note:note||''}];
+  s.jobs.push(job);
+  return job.id
+ }
+ function receiveJob(s,a,j){
+  for(const o of j.outputs||[{sku:j.sku,qty:j.units}]){
+   const k={...j.origin,sku:o.sku};
+   move(s,k,o.qty,j.id+' · Producción terminada'+(o.order?' · '+o.order:''),a);
+   if(o.order){
+    const item=get(s.orders,o.order).items.find(i=>i.sku===o.sku);
+    item.reservations.push(reserve(s,k,o.qty,j.id+'/'+o.order+'/'+o.sku,o.order).id)
+   }
+  }
+ }
  function prepare(s,d){
   const v=variant(s,d.sku),origin=scope(s,d);
   delete origin.sku;
@@ -417,6 +618,6 @@ const PerfectWorkModel=(()=>{
   }
   return {sku:v.sku,size:v.size||v.product.size,company:d.company,refs,qty,units,origin,inputs,steps,index:0,plan,layoutVersion:v.layout?.n,routeVersion:routeVersion.n,bomVersion:bom?.n}
  }
- return {initial,upgrade,prepare,impose,stages,printingMachine,layoutFor,actor,permit,visible,permissions,access,apply,quote,balance,variant,variants,offer,currentPrices,price,route,clone,openCash,num,cents,amount,stageLinks,withProcessVersion};
+ return {initial,upgrade,flowProfile,queuedJob,waitReason,prepare,impose,stages,printingMachine,layoutFor,actor,permit,visible,permissions,access,apply,quote,balance,variant,variants,offer,currentPrices,price,route,clone,openCash,num,cents,amount,stageLinks,withProcessVersion};
 })();
 if(typeof module!=='undefined')module.exports=PerfectWorkModel;
