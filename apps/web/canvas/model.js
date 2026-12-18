@@ -6,11 +6,28 @@ const PerfectWorkModel=(()=>{
  const num=(v,dec=6,positive=false)=>{check(v!==''&&v!==null&&v!==undefined,'Introduce una cantidad.');let n=Number(v), scale=10**dec;check(Number.isFinite(n)&&Number.isSafeInteger(Math.round(n*scale))&&Math.abs(n*scale-Math.round(n*scale))<.00001,'Cantidad o precisión no válida.');check(!positive||n>0,'La cantidad debe ser mayor que cero.');return Math.round(n*scale)/scale};
  const q=n=>Math.round(n*1e6)/1e6, cents=v=>Math.round(num(v,2)*100), amount=(n,p)=>{let x=n*p;check(Math.abs(x-Math.round(x))<1e-6&&Number.isSafeInteger(Math.round(x)),'El total no es exacto a centavos.');return Math.round(x)};
  const seed=()=>({seq:100,companies:[{id:'pw',name:'PerfectWork',kind:'Minorista'},{id:'sc',name:'Supercupos',kind:'Mayorista'}],owners:[{id:'t1',name:'Titular de ejemplo'}],locations:[{id:'l1',name:'Almacén central'},{id:'l2',name:'Almacén auxiliar'}],sites:[{id:'s1',name:'Sede PerfectWork',company:'pw',owner:'t1',loc:'l1',active:true},{id:'s2',name:'Sede Supercupos',company:'sc',owner:'t1',loc:'l1',active:true}],roles:[{id:'r1',name:'Lectura de caja PW',grants:[{perm:'cash:read',company:'pw'}]},{id:'r2',name:'Lectura de identidad',grants:[{perm:'users:read',company:'*'},{perm:'roles:read',company:'*'}]},{id:'r3',name:'Operación POS',grants:[]}],users:[{id:'u0',name:'Administración global',email:'owner@demo.local',owner:true,active:true,roles:[]},{id:'u1',name:'Andrea · Caja',email:'andrea@demo.local',active:true,roles:['r3']},{id:'u2',name:'Mateo · Supervisor',email:'mateo@demo.local',active:true,roles:['r3']},{id:'u3',name:'Laura · Finanzas',email:'laura@demo.local',active:true,roles:['r1']},{id:'u4',name:'Camila · Identidad',email:'camila@demo.local',active:true,roles:['r2']}],assignments:[{user:'u1',site:'s1',profile:'cajero'},{user:'u2',site:'s1',profile:'supervisor'},{user:'u2',site:'s2',profile:'cajero'},{user:'u0',site:'s2',profile:'supervisor'}],categories:[{id:'c1',name:'Impresión comercial',active:true},{id:'c2',name:'Gran formato',active:true},{id:'c3',name:'Materiales',active:true}],attributes:[{id:'a1',name:'Acabado',active:true}],products:[{id:'p1',name:'Tarjetas de presentación',type:'sellable',desc:'Pack de 100 tarjetas de presentación.',active:true,categoryIds:['c1'],images:[],variants:[{sku:'DEMO-TAR-001',name:'Mate · 100 unidades',active:true},{sku:'DEMO-TAR-002',name:'Brillante · 100 unidades',active:true}]},{id:'p2',name:'Pendón publicitario',type:'sellable',desc:'Impresión de gran formato bajo pedido.',active:true,categoryIds:['c2'],images:[],variants:[{sku:'DEMO-PEN-001',name:'80 × 120 cm',active:true}]},{id:'p3',name:'Lona para impresión',type:'raw_material',desc:'Insumo por metro.',active:true,categoryIds:['c3'],images:[],variants:[{sku:'DEMO-LONA-MP',name:'Lona estándar',active:true}]},{id:'p4',name:'Stickers adhesivos',type:'sellable',desc:'Pack de 50 unidades.',active:true,categoryIds:['c1'],images:[],variants:[{sku:'DEMO-STK-001',name:'Troquel estándar',active:true}]}],offers:[],balances:[{owner:'t1',loc:'l1',sku:'DEMO-TAR-001',physical:100},{owner:'t1',loc:'l1',sku:'DEMO-TAR-002',physical:35},{owner:'t1',loc:'l1',sku:'DEMO-PEN-001',physical:0},{owner:'t1',loc:'l1',sku:'DEMO-LONA-MP',physical:45},{owner:'t1',loc:'l1',sku:'DEMO-STK-001',physical:8},{owner:'t1',loc:'l2',sku:'DEMO-TAR-001',physical:20}],reservations:[],moves:[],customers:[{id:'cl1',name:'Estudio creativo demo',active:true},{id:'cl2',name:'Comercializadora demo',active:true}],orders:[{id:'BOR-0001',company:'pw',channel:'perfectwork_web',site:null,customer:'cl1',status:'draft',items:[{sku:'DEMO-TAR-001',qty:2}],created:now()},{id:'BOR-0002',company:'sc',channel:'pos',site:null,customer:null,status:'draft',items:[{sku:'DEMO-PEN-001',qty:1}],created:now()}],adminCash:[],posCash:[],templates:[{id:'w1',name:'Preparación',versions:[{n:1,steps:[{key:'arte',name:'Revisar arte',enabled:true},{key:'archivo',name:'Preparar archivo',enabled:true}],links:[['arte','archivo']]}]},{id:'w2',name:'Impresión',versions:[{n:1,steps:[{key:'imp',name:'Imprimir',enabled:true},{key:'cal',name:'Control de calidad',enabled:true}],links:[['imp','cal']]}]}],routes:[{product:'p2',sku:null,versions:[{n:1,processes:[{template:'w1',version:1,enabled:true,overrides:{}},{template:'w2',version:1,enabled:true,overrides:{}}]}]}],boms:[{sku:'DEMO-PEN-001',versions:[{n:1,components:[{sku:'DEMO-LONA-MP',qty:1.1,unit:'m'}]}]}],audit:[]});
- function initial(){let s=seed();for(let p of s.products.filter(p=>p.type==='sellable'))for(let v of p.variants)for(let c of s.companies)for(let ch of [c.id==='pw'?'perfectwork_web':'supercupos_web','pos']){let base={'DEMO-TAR-001':12500,'DEMO-TAR-002':15000,'DEMO-PEN-001':75000,'DEMO-STK-001':18000}[v.sku];s.offers.push({sku:v.sku,company:c.id,channel:ch,published:true,prices:[{id:'seed-'+v.sku+c.id+ch,amount:base*(c.id==='sc'?80:100),from:'2020-01-01T00:00:00.000Z',to:null}]})}return s}
+ function initial(){let s=seed();for(let p of s.products.filter(p=>p.type==='sellable'))for(let v of p.variants)for(let c of s.companies)for(let ch of [c.id==='pw'?'perfectwork_web':'supercupos_web','pos']){let base={'DEMO-TAR-001':12500,'DEMO-TAR-002':15000,'DEMO-PEN-001':75000,'DEMO-STK-001':18000}[v.sku];s.offers.push({sku:v.sku,company:c.id,channel:ch,published:true,prices:[{id:'seed-'+v.sku+c.id+ch,amount:base*(c.id==='sc'?80:100),from:'2020-01-01T00:00:00.000Z',to:null}]})}return upgrade(s)}
+ function upgrade(s){
+  if(s.jobs)return s;
+  s.jobs=[];
+  for(const [id,name,perm] of [['planner','Planificación de producción','job:start'],['press','Operario de producción','job:pass']]){
+   s.roles.push({id,name,grants:[{perm,company:'*'}]});
+   s.users.push({id,name,email:id+'@demo.local',active:true,roles:[id]})
+  }
+  if(variants(s).some(v=>['SC-PAPEL','SC-MILLAR'].includes(v.sku)))return s;
+  s.products.push(
+   {id:'paper',type:'raw_material',name:'Papel para impresión',active:true,desc:'Inventario por pliego.',images:[],categoryIds:[],variants:[{sku:'SC-PAPEL',name:'Pliego 500 × 350 mm',active:true}]},
+   {id:'cup',type:'sellable',name:'Cupo diario · presentación',desc:'Ejemplo de Supercupos, un diseño por cupo.',active:true,images:[],categoryIds:[],variants:[{sku:'SC-MILLAR',name:'Mate · millar',active:true,layout:{n:1,material:'SC-PAPEL',width:90,height:54,pieces:1000,sheetW:500,sheetH:350,margin:5,gap:2,bleed:2,extra:3,rotate:true}}]});
+  s.balances.push({owner:'t1',loc:'l1',sku:'SC-PAPEL',physical:3000});
+  s.routes.push({product:'cup',sku:null,versions:[{n:1,processes:seed().routes[0].versions[0].processes}]});
+  return s
+ }
  const get=(xs,id,msg='Registro no encontrado.')=>check(xs.find(x=>x.id===id),msg);
  function actor(s,session){let u=get(s.users,session.user,'Sesión no válida.');check(u.active,'Cuenta inactiva.');if(session.site){let site=get(s.sites,session.site);check(site.active,'Sede inactiva.');let a=check(s.assignments.find(a=>a.user===u.id&&a.site===site.id),'No tienes asignación en esta sede.');return {u,site,profile:a.profile,owner:false,grants:[]}}return {u,site:null,owner:!!u.owner,grants:s.roles.filter(r=>u.roles.includes(r.id)).flatMap(r=>r.grants)}}
  const permit=(a,p,company)=>a.owner||(!a.site&&a.grants.some(g=>g.perm===p&&(g.company==='*'||g.company===company)));
  const permissions=[
+  {perm:'job:start',module:'workshop',title:'Planificar producción',group:'Taller · escritura',summary:'Iniciar lotes de cualquier empresa y descontar sus materiales.'},
+  {perm:'job:pass',module:'workshop',title:'Validar producción',group:'Taller · escritura',summary:'Validar etapas, gestionar casos y recibir el producto terminado en cualquier empresa.'},
   {perm:'catalog:read',module:'catalog',title:'Catálogo',group:'Comercial',summary:'Productos, variantes, códigos SKU y estado. No incluye precios.'},
   {perm:'customers:read',module:'customers',title:'Clientes',group:'Comercial',summary:'Nombres y estado de los clientes del directorio compartido.'},
   {perm:'orders:read',module:'orders',title:'Pedidos administrativos',group:'Pedidos y caja',summary:'Número, canal y cantidad de líneas de los borradores de consola.',scoped:true},
@@ -45,6 +62,56 @@ const PerfectWorkModel=(()=>{
  function route(s,product,sku){let own=s.routes.find(r=>r.product===product&&r.sku===sku),base=s.routes.find(r=>r.product===product&&!r.sku);return {record:own||base||null,inherited:!!sku&&!own&&!!base}}
  function apply(old,session,action,d={}){let s=clone(old),a=actor(s,session),result=null; const item=()=>get(s.products,d.product);const o=()=>order(s,a,d.id); const k=()=>scope(s,d);const assertDraft=x=>check(x.status==='draft','El pedido confirmado no se puede editar.');const ensureActive=v=>check(v.active,'Registro dado de baja.');
  switch(action){
+ case 'variant.image':case 'variant.layout':{
+  admin(a);
+  const v=check(item().variants.find(v=>v.sku===d.sku&&v.active&&item().active),'Variante no disponible.');
+  if(action==='variant.image'){
+   if(d.remove)delete v.image;
+   else{
+    check(/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(d.url)&&d.url.length<7100000,'Imagen no válida.');
+    v.image={url:d.url,name:text(d.name)}
+   }
+  }else if(d.remove)delete v.layout;
+  else{
+   const raw=variant(s,d.material);
+   check(raw.active&&raw.product.active&&raw.product.type==='raw_material'&&raw.sku!==v.sku,'Elige otra materia prima activa.');
+   v.layout={...impose(d,1).layout,n:uid(s,'PL'),material:raw.sku}
+  }
+  break
+ }
+ case 'job.start':{
+  check(permit(a,'job:start'),'Sin permiso para iniciar producción.');
+  const job=prepare(s,d);
+  job.id=result=uid(s,'OP');
+  for(const c of job.inputs)move(s,{...job.origin,sku:c.sku},-c.qty,job.id+' · Consumo',a);
+  job.events=[{actor:a.u.id,date:now(),label:'Inicio y consumo',note:d.note||''}];
+  s.jobs.push(job);
+  break
+ }
+ case 'job.pass':case 'job.issue':case 'job.resolve':{
+  check(permit(a,'job:pass'),'Sin permiso para validar etapas.');
+  const j=get(s.jobs,d.id),step=j.steps[j.index];
+  check(step&&j.index===d.index,'La etapa ya cambió o el lote terminó.');
+  const event={actor:a.u.id,date:now(),index:j.index,note:text(d.note,'Describe el resultado o el caso.')};
+  if(action==='job.resolve'){
+   check(j.issue,'No hay caso abierto.');
+   event.label='Caso resuelto';
+   j.issue=null
+  }else{
+   check(!j.issue,'Resuelve el caso abierto antes de continuar.');
+   if(action==='job.issue'){
+    event.label='Caso abierto';
+    j.issue=event.note
+   }else{
+    check(step.controls.every((_,i)=>d.checks?.[i]===true),'Completa todos los controles.');
+    event.label='Etapa aprobada';
+    step.approval={...event,checks:step.controls.map(()=>true)};
+    if(++j.index===j.steps.length)move(s,{...j.origin,sku:j.sku},j.units,j.id+' · Producción terminada',a)
+   }
+  }
+  j.events.push(event);
+  break
+ }
  case 'company.add':admin(a);s.companies.push({id:uid(s,'EMP'),name:text(d.name),kind:text(d.kind)});break;
  case 'owner.add':case 'location.add':admin(a);s[action==='owner.add'?'owners':'locations'].push({id:uid(s,action==='owner.add'?'TIT':'LOC'),name:text(d.name)});break;
  case 'site.add':admin(a);get(s.companies,d.company);get(s.owners,d.owner);get(s.locations,d.loc);s.sites.push({id:uid(s,'SEDE'),name:text(d.name),company:d.company,owner:d.owner,loc:d.loc,active:true});break;
@@ -77,7 +144,16 @@ const PerfectWorkModel=(()=>{
  case 'user.role':admin(a);{let u=get(s.users,d.id);check(!u.owner,'El propietario global no se modifica.');get(s.roles,d.role);u.roles=[d.role];break}
  case 'user.disable':admin(a);{let u=get(s.users,d.id);check(!u.owner,'No puedes dar de baja al propietario.');u.active=false;s.assignments=s.assignments.filter(x=>x.user!==u.id);break}
  case 'definition.add':case 'definition.edit':case 'definition.disable':admin(a);{check(['categories','attributes'].includes(d.kind),'Tipo no válido.');let xs=s[d.kind];if(action==='definition.add')xs.push({id:uid(s,'DEF'),name:text(d.name),active:true});else{let x=get(xs,d.id);if(action==='definition.edit')x.name=text(d.name);else x.active=false}break}
- case 'product.add':admin(a);check(['physical','raw_material','sellable'].includes(d.type),'Tipo inválido.');result=uid(s,'PRD');s.products.push({id:result,name:text(d.name),type:d.type,desc:d.desc||'',active:true,categoryIds:[],variants:[],images:[]});break;
+ case 'product.add':admin(a);{
+  check(['physical','raw_material','sellable'].includes(d.type),'Tipo inválido.');
+  const first=[];
+  if(d.sku||d.presentation){
+   const sku=text(d.sku,'Indica el SKU de la primera variante.').toUpperCase();
+   check(!variants(s).some(v=>v.sku===sku),'SKU duplicado.');
+   first.push({sku,name:text(d.presentation,'Indica el nombre de la variante.'),active:true})
+  }
+  result=uid(s,'PRD');s.products.push({id:result,name:text(d.name),type:d.type,desc:d.desc||'',active:true,categoryIds:[],variants:first,images:[]});break
+ }
  case 'product.edit':admin(a);{let p=item();ensureActive(p);p.name=text(d.name);p.desc=d.desc||'';p.categoryIds=(d.categories||[]).filter(id=>s.categories.some(c=>c.id===id&&c.active));break}
  case 'product.disable':admin(a);{let p=item();p.active=false;p.variants.forEach(v=>v.active=false);s.offers.filter(o=>p.variants.some(v=>v.sku===o.sku)).forEach(o=>o.published=false);break}
  case 'variant.add':admin(a);{let p=item(),sku=text(d.sku).toUpperCase();ensureActive(p);check(!variants(s).some(v=>v.sku===sku),'SKU duplicado.');p.variants.push({sku,name:text(d.name),active:true});result=sku;break}
@@ -179,6 +255,66 @@ const PerfectWorkModel=(()=>{
   const overrides=Object.fromEntries(Object.entries(process.overrides??{}).filter(([key])=>keys.has(key)));
   return {...process,version:version.n,overrides}
  }
- return {initial,actor,permit,visible,permissions,access,apply,quote,balance,variant,variants,offer,currentPrices,price,route,clone,openCash,num,cents,amount,stageLinks,withProcessVersion};
+ function impose(d,count,qty=1){
+  const layout={rotate:!!d.rotate,pieces:num(d.pieces,0,true)};
+  for(const key of ['width','height','sheetW','sheetH','margin','bleed','gap','extra']){
+   const n=num(d[key],2,['width','height','sheetW','sheetH'].includes(key));
+   check(n>=0&&n<=(key==='extra'?100:100000),'Revisa medidas y merma (0 a 100 %).');
+   layout[key]=n
+  }
+  const {width,height,sheetW,sheetH,margin,bleed,gap,extra,pieces}=layout;
+  const fit=(sheet,size)=>Math.max(0,Math.floor(Math.round((sheet-2*margin+gap)*100)/Math.round((size+2*bleed+gap)*100)));
+  function grid(rotated){
+   const w=rotated?height:width,h=rotated?width:height,cols=fit(sheetW,w),rows=fit(sheetH,h);
+   return {cols,rows,w,h,rotated,capacity:cols*rows}
+  }
+  const normal=grid(false),turned=grid(true),best=layout.rotate&&turned.capacity>normal.capacity?turned:normal;
+  check(best.capacity,'La pieza no cabe en el área útil.');
+  check(count>0&&count<=best.capacity,'Hay más cupos que posiciones. Divide el lote.');
+  const repeats=Math.floor(best.capacity/count),runs=Math.ceil(pieces*qty/repeats);
+  const sheets=runs+Math.ceil(runs*Math.round(extra*100)/10000);
+  check(Number.isSafeInteger(pieces*qty*count)&&sheets<=1e8,'Tiraje demasiado grande.');
+  const waste=100*(1-width*height*pieces*qty*count/(sheetW*sheetH*sheets));
+  return {...best,layout,repeats,runs,sheets,waste}
+ }
+ function prepare(s,d){
+  const v=variant(s,d.sku),origin=scope(s,d);
+  delete origin.sku;
+  get(s.companies,d.company);
+  check(v.active&&v.product.active,'Variante inactiva.');
+  const refs=text(d.refs,'Escribe una referencia por cupo.').split(/\r?\n/).map(x=>x.trim().toUpperCase()).filter(Boolean);
+  check(new Set(refs).size===refs.length&&!s.jobs.some(j=>j.company===d.company&&j.refs.some(x=>refs.includes(x))),'Referencia repetida. Usa un identificador único por cupo.');
+  const qty=num(d.qty,0,true),units=num(qty*refs.length,6,true);
+  const routeVersion=route(s,v.product.id,v.sku).record?.versions.at(-1);
+  const steps=[];
+  for(const p of routeVersion?.processes||[]){
+   if(!p.enabled)continue;
+   const t=get(s.templates,p.template),rev=t.versions.find(r=>r.n===p.version);
+   const pending=rev.steps.filter(x=>p.overrides?.[x.key]??x.enabled),links=stageLinks(rev,p.overrides);
+   while(pending.length){
+    const i=pending.findIndex(x=>!links.some(([from,to])=>to===x.key&&pending.some(y=>y.key===from)));
+    check(i>=0,'La ruta contiene un ciclo.');
+    const [step]=pending.splice(i,1);
+    const controls={arte:['Medidas y sangrado correctos','Diseño aprobado'],archivo:['Archivos completos','Distribución revisada'],imp:['Material y tiraje verificados','Registro y color correctos'],cal:['Acabado conforme','Cantidad final verificada']};
+    steps.push({process:t.name,version:p.version,name:step.name,controls:Object.hasOwn(controls,step.key)?controls[step.key]:['Insumos y especificaciones verificados','Resultado conforme']})
+   }
+  }
+  check(steps.length,'Configura una ruta con etapas activas en Fabricación.');
+  const bom=s.boms.find(b=>b.sku===v.sku)?.versions.at(-1);
+  const inputs=(bom?.components||[]).map(c=>({...c,qty:num(q(c.qty*units),6,true)}));
+  const plan=v.layout?impose(v.layout,refs.length,qty):null;
+  if(plan){
+   check(!inputs.some(c=>c.sku===v.layout.material),'El papel ya está en la receta. Evita duplicar su consumo.');
+   inputs.unshift({sku:v.layout.material,qty:plan.sheets,unit:'pliegos'})
+  }
+  check(inputs.length,'Configura una plancha o una receta de materiales.');
+  for(const c of inputs){
+   const raw=variant(s,c.sku);
+   check(raw.active&&raw.product.active,'Insumo inactivo: '+c.sku);
+   check(balance(s,{...origin,sku:c.sku}).available>=c.qty,'Stock disponible insuficiente: '+c.sku+' · requiere '+c.qty+' '+c.unit)
+  }
+  return {sku:v.sku,company:d.company,refs,qty,units,origin,inputs,steps,index:0,plan,layoutVersion:v.layout?.n,routeVersion:routeVersion.n,bomVersion:bom?.n}
+ }
+ return {initial,upgrade,prepare,impose,actor,permit,visible,permissions,access,apply,quote,balance,variant,variants,offer,currentPrices,price,route,clone,openCash,num,cents,amount,stageLinks,withProcessVersion};
 })();
 if(typeof module!=='undefined')module.exports=PerfectWorkModel;
