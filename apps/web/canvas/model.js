@@ -188,7 +188,9 @@ const PerfectWorkModel=(()=>{
    const key=text(step.key);
    check(!keys.has(key),'Clave de etapa duplicada.');
    keys.add(key);
-   return {key,name:text(step.name,'Escribe el nombre de la etapa.'),enabled:!!step.enabled}
+   const controls=step.controls?.map(c=>text(c));
+   if(controls)check(new Set(controls).size===controls.length,'No repitas controles dentro de una etapa.');
+   return {key,name:text(step.name,'Escribe el nombre de la etapa.'),enabled:!!step.enabled,...(controls?.length?{controls}:{})}
   });
   const version={n:template.versions.length+1,steps};
   if(d.groups){
@@ -296,7 +298,7 @@ const PerfectWorkModel=(()=>{
     check(i>=0,'La ruta contiene un ciclo.');
     const [step]=pending.splice(i,1);
     const controls={arte:['Medidas y sangrado correctos','Diseño aprobado'],archivo:['Archivos completos','Distribución revisada'],imp:['Material y tiraje verificados','Registro y color correctos'],cal:['Acabado conforme','Cantidad final verificada']};
-    steps.push({process:t.name,version:p.version,name:step.name,controls:Object.hasOwn(controls,step.key)?controls[step.key]:['Insumos y especificaciones verificados','Resultado conforme']})
+    steps.push({process:t.name,version:p.version,name:step.name,controls:step.controls|| (Object.hasOwn(controls,step.key)?controls[step.key]:['Insumos y especificaciones verificados','Resultado conforme'])})
    }
   }
   check(steps.length,'Configura una ruta con etapas activas en Fabricación.');

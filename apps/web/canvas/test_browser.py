@@ -27,7 +27,7 @@ with sync_playwright() as p:
  expect(page.locator('[name=loginUser]')).to_have_value('u0')
  page.locator('#loginForm [type=submit]').click()
  def t1():
-  expect(page.locator('h1')).to_have_text('Centro de operaciones');assert page.locator('aside .nav').count()==10
+  expect(page.locator('h1')).to_have_text('Centro de operaciones');assert page.locator('aside .nav').count()==11
   page.locator('#context').select_option('sc');expect(page.locator('.eyebrow').first).to_have_text('Supercupos');nav('orders');expect(page.locator('main table')).to_contain_text('Supercupos');expect(page.locator('main table')).not_to_contain_text('PerfectWork');page.locator('#context').select_option('*')
  test('Consola y cambio de empresa filtran pedidos',t1)
  def t2():
@@ -195,6 +195,7 @@ with sync_playwright() as p:
   submit()
   copy=state()['roles'][-1]
   assert copy['id']!=rid and copy['grants']==[{'perm':'orders:read','company':'pw'}]
+  page.get_by_role('searchbox',name='Buscar en Roles delegados').fill(copy['name'])
   click('role.assign',copy['id'])
   editor.locator('[data-record=recipient] summary').click()
   editor.get_by_role('searchbox').fill('Cuenta QA')
@@ -232,6 +233,42 @@ with sync_playwright() as p:
    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
    click('menu',where=page.locator('.top'));nav('home');expect(page.locator('h1')).to_have_text('Centro de operaciones');assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth');page.screenshot(path=str(HTML.parent/'perfectwork-mobile.png'),full_page=True)
  test('Auditoría y navegación móvil 390 px',t13)
+ def production():
+  page.set_viewport_size({'width':1440,'height':950})
+  nav('catalog');click('product.add');fill('name','Impreso QA');fill('sku','QA-PRINT');fill('presentation','Mate');submit()
+  click('variant.image')
+  page.locator('dialog [name=file]').set_input_files(HTML.parent/'perfectwork-catalog.png')
+  submit()
+  expect(page.locator('.variant-tools img')).to_be_visible()
+  click('variant.add');fill('name','Brillo');fill('sku','QA-GLOSS');submit()
+  expect(page.locator('.variant-tools img')).to_have_count(0)
+  nav('catalog');click('product','cup');click('variant.layout')
+  fill('sheetW',10)
+  expect(page.locator('dialog [type=submit]')).to_be_disabled()
+  fill('sheetW',500);submit()
+  login('planner');nav('workshop');click('job.new');fill('refs','PED-21-A\nPED-21-B')
+  expect(page.locator('dialog .plate')).to_be_visible()
+  for w in (320,390,768,1024,1440):
+   page.set_viewport_size({'width':w,'height':900})
+   assert page.locator('.modalbody').evaluate('e=>e.scrollWidth<=e.clientWidth'),w
+  submit()
+  expect(page.locator('[data-action="job.pass"]')).to_have_count(0)
+  login('press');nav('workshop')
+  expect(page.locator('[data-action="job.new"]')).to_have_count(0)
+  page.locator('#filter').fill('ped-21-b');click('job.open')
+  click('job.issue');fill('note','Revisar imagen');submit()
+  expect(page.locator('[data-action="job.pass"]')).to_have_count(0)
+  click('job.resolve');fill('note','Corregido');submit()
+  for w in (320,390,768,1440):
+   page.set_viewport_size({'width':w,'height':900})
+   assert page.evaluate('document.documentElement.scrollWidth<=window.innerWidth'),w
+   click('job.pass');fill('note','Conforme')
+   expect(page.locator('dialog [type=submit]')).to_be_disabled()
+   for c in page.locator('dialog input[type=checkbox]').all():c.check()
+   submit()
+  expect(page.locator('main')).to_contain_text('Terminado · ingreso registrado')
+  assert state()['jobs'][-1]['index']==4
+ test('Imagen aislada por SKU, plancha y taller con dos perfiles',production)
  assert not errors,errors
  print('PASS Sin errores JavaScript no capturados',flush=True);results.append(('PASS','Sin errores JavaScript no capturados'))
  b.close()

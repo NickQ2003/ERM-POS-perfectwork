@@ -40,4 +40,10 @@ for(let index=0;index<job().steps.length;index++){
 assert.equal(job().events.at(-1).actor,'press');
 assert.equal(M.balance(s,{...paper,sku:data.sku}).physical,2);
 assert.equal(s.moves.length,2);
+act(owner,'template.version',{id:'w1',steps:[{key:'a',name:'Probar',enabled:true,controls:['Calibración','Registro','Prueba firmada']}]});
+act(owner,'route.version',{product:'p2',processes:[{template:'w1',version:2,enabled:true}]});
+const banner=act(planner,'job.start',{...data,sku:'DEMO-PEN-001',qty:3,refs:'Pendón 1'});
+assert.equal(s.moves.at(-1).delta,-3.3);
+assert.throws(()=>act(op,'job.pass',{...approve,id:banner}),/controles/);
+assert.equal(s.jobs.at(-1).steps[0].controls[2],'Prueba firmada');
 console.log('PASS planchas, imágenes, cupos, autorización, incidencias y Kardex');

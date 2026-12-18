@@ -1,7 +1,10 @@
 // Las definiciones son comunes a la ficha, las tablas y los formularios.
 const terms=(()=>{
  const glossary={
-  Producto:['La ficha común de un artículo, por ejemplo, tarjetas de presentación.','Agrupa sus variantes. El nombre, las categorías y las imágenes se comparten entre ellas.'],
+  Producto:['La ficha común de un artículo, por ejemplo, tarjetas de presentación.','Agrupa variantes. Cada una puede tener su propia imagen o usar la primera del producto.'],
+  Plancha:['Distribución de los diseños sobre el pliego de papel.','Se compara una cuadrícula normal con otra girada. Cada diseño usa el mismo número de posiciones. El papel se descuenta por pliegos completos.'],
+  'Lotes de producción':['Cada lote reúne cupos de una variante con igual tiraje.','La referencia distingue cada diseño. Los controles y los casos se registran para todo el lote.'],
+  'Sangrado por lado':['Extensión del arte más allá de cada borde de corte.','Se suma dos veces al ancho y al alto. La separación entre piezas se añade después.'],
   Variante:['Una presentación concreta de un producto, como 100 tarjetas con acabado mate.','Cada variante tiene un SKU propio. Al cambiarla, cambian los precios, el inventario y la ruta que consultas.'],
   SKU:['Código único de una variante. Sirve para identificarla sin confundirla con otra presentación.','Conecta el catálogo con los precios, el inventario, las ventas y la fabricación.'],
   Categoría:['Grupo de productos con algo en común, como papelería.','Clasifica la ficha completa. No crea variantes ni cambia sus precios.'],

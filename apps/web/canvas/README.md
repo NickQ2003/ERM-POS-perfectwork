@@ -8,7 +8,7 @@ Prototipo funcional autónomo para evaluar la experiencia administrativa multemp
 2. Elija un perfil de demo para completar la cuenta y el espacio, y pulse **Ingresar a la demo**. Elija **Propietario global** para configurar catálogo, inventario y fabricación. Los accesos `/login` y `/pos` muestran solo los perfiles de consola y de punto de venta, respectivamente.
 3. **Cambiar perfil** permite alternar entre administración, cajero, supervisor y los perfiles de consulta. Cada uno ve sus módulos y acciones. El perfil se conserva al recargar la misma pestaña; **Salir del perfil** vuelve a la selección.
 4. **Guía rápida** inicia el recorrido de la pantalla actual. **Anterior** y **Siguiente** cambian el paso; **Ver aquí** lleva al control resaltado. Dentro de un formulario o del canvas, **Guía** abre la ayuda de esa operación. Cerrar la ayuda no guarda ni descarta el formulario. **Reiniciar demo** restaura los datos originales.
-5. El estado se conserva localmente con `localStorage` si el navegador lo permite. Si se bloquea o se supera su capacidad, el estado queda en memoria durante la sesión y se muestra un aviso. No hay sincronización entre usuarios ni pestañas.
+5. El estado se conserva localmente con `localStorage`. Si no hay espacio se rechaza la operación. Trabaja en una sola pestaña: no hay sincronización entre usuarios ni pestañas.
 
 ### Trabajar con listas y rutas
 En **Catálogo**, busca por producto, presentación o SKU. La cabecera de la ficha contiene los datos compartidos. Cambia la variante para consultar sus ofertas, existencias y fabricación. **Ver Kardex** conserva el titular y el almacén de la fila. **Configurar ruta** y **Configurar materiales** abren la sección correspondiente del SKU elegido.
@@ -27,7 +27,7 @@ Como propietario, abre **Usuarios y roles → Roles → Crear rol**. Escribe un 
 
 - **Por empresa:** Pedidos administrativos y Caja administrativa. Selecciona una o varias empresas, o **Todas, incluidas las futuras**. El editor no permite guardar un permiso de este tipo sin definir el alcance.
 - **Globales:** Catálogo, Clientes, Inventario, Fabricación, Empresas y sedes, Usuarios, Roles y Auditoría. Cada tarjeta describe los datos visibles. Seleccionar Usuarios no implica poder consultar la lista de roles, ni al contrario.
-- **Solo consulta:** los roles no permiten modificar datos ni conceden acceso a una sede. El propietario gestiona la consola. Para vender o gestionar la caja de una tienda usa **Asignaciones POS**.
+- **Taller · escritura:** planificar y validar son permisos independientes globales. Los diez permisos de consulta siguen siendo de lectura. Para vender o gestionar la caja de una tienda usa **Asignaciones POS**.
 
 Revisa la vista previa y guarda. En la fila del rol pulsa **Asignar**, busca la cuenta y comprueba el rol que vas a reemplazar. También puedes elegir el rol al crear la cuenta. **Editar** afecta a todas las cuentas que usan el rol; **Duplicar** permite adaptarlo sin cambiar el original. Comprueba el resultado con **Cambiar perfil**.
 
@@ -48,10 +48,17 @@ Revisa la vista previa y guarda. En la fila del rol pulsa **Asignar**, busca la 
 - Caja administrativa por empresa, caja POS por sede, carrito multilínea, borrador, cotización, confirmación atómica local, abonos, entrega, cierre y diferencia.
 - Alta de empresas, titulares, ubicaciones y sedes, roles delegados, cuentas ficticias, asignación y revocación de perfiles POS, auditoría local.
 
+## Producción local
+
+1. **Catálogo** permite crear la primera variante junto al producto. Cada SKU admite una imagen propia o hereda la principal. En **Configurar plancha**, elegir un SKU de materia prima contado en pliegos. La BOM adicional se expresa en unidades de inventario por unidad terminada, sin conversión automática.
+2. **Fabricación** define las etapas activas y sus controles (uno por línea). Las ramas activas se validan en serie, respetando las dependencias. Si son alternativas excluyentes, activar solo la deseada en la ruta.
+3. **Planificación de producción** → **Producción** → **Nueva producción**. Probar `SC-MILLAR`, dos referencias únicas en líneas separadas y una unidad por cupo. Cada referencia representa un diseño, sin enlace automático a POS. El ejemplo usa parámetros ilustrativos de máquina y papel. La cuadrícula uniforme compara dos orientaciones si se permite el giro. Por eje caben `floor((pliego − 2 × margen + separación) / (pieza + 2 × sangrado + separación))`. Cada diseño ocupa `floor(capacidad / cupos)` posiciones; el tiraje y luego los pliegos adicionales se redondean hacia arriba. El área no entregada incluye recortes, excedentes y merma.
+4. Iniciar fija el plan y descuenta los insumos disponibles. **Operario de producción** → abrir el lote, resolver cualquier caso y confirmar todos los controles con descripción. La última aprobación ingresa unidades terminadas. Revisar ambos movimientos por número de lote en Kardex.
+
 ## Pruebas ejecutadas
 
-- `node test_model.js` — 46 comprobaciones aprobadas, 0 fallidas.
-- `python test_browser.py` — 17 comprobaciones aprobadas, 0 fallidas (16 recorridos + comprobación de errores JavaScript no capturados). Chromium con Playwright, a 1440 px y 390 px (esta última para navegación y dashboard). El entorno impide navegación directa a archivos/URLs, por lo que se cargó el HTML exacto con `page.set_content` y un adaptador de almacenamiento en memoria. No se validó persistencia real entre recargas, otros navegadores, accesibilidad exhaustiva ni rendimiento.
+- `node --test test_model.js test_workshop.js` — modelo, planchas, permisos, casos y movimientos.
+- `python test_browser.py` y `python test_canvas.py` — recorridos con Playwright sobre el HTML generado.
 - El ZIP original incluye los registros `model-results.txt`, `browser-results.txt` y `canvas-results.txt`.
 - Para reproducir las pruebas de navegador se necesita Python, Playwright y Chromium. Ajuste `executable_path` de `test_browser.py` a la instalación local si no existe `/usr/bin/chromium`.
 - `python build.py` regenera el HTML a partir de `model.js`, `app.js` y `style.css`.
@@ -61,7 +68,7 @@ Revisa la vista previa y guarda. En la fila del rol pulsa **Asignar**, busca la 
 - Los colores, nombres de cuentas, empresas adicionales permitidas y ejemplos son decisiones del prototipo; no representan un manual de marca o datos reales. Las dos sedes iniciales son ficticias.
 - Los controles de acceso y las operaciones son una simulación en JavaScript. No constituyen una frontera de seguridad real, autenticación, autorización servidor ni persistencia transaccional concurrente. No se ha conectado `/api/v1`, no se ha modificado el repo remoto ni se han ejecutado las suites React/API originales. La exportación de frontend es anterior al corte funcional; el documento define el comportamiento actual de referencia.
 - Caja administrativa y POS no se mezclan; web solo representa un canal de oferta/borrador. El circuito POS de referencia es experimental en entorno test, no está aprobado para dinero real.
-- No se implementan taller operativo, órdenes de fabricación, checkout web, facturación DIAN, pasarela, devolución/reembolso, compras, nómina ni transferencias atómicas, porque el documento no establece esos contratos. No hay fabricación automática por guardar BOM o ruta.
+- La producción es una simulación local. No hay fabricación automática por guardar BOM o ruta, conexión a máquinas, checkout web, facturación DIAN, pasarela, devolución/reembolso, compras, nómina ni transferencias atómicas.
 - Guardarraíles propuestos: impedir liberación manual de reservas de venta y cambios de origen de stock cuando hay pedidos confirmados pendientes o caja abierta; se necesita aprobación e implementación equivalente en backend. La lectura de reservas consumidas es una extensión local (la API administrativa actual no la expone). El dashboard calcula indicadores locales; no hay API de agregados. El rol de identidad con ámbito solo de empresa no muestra listados globales; la experiencia de permisos por empresa requiere confirmar los contratos reales.
 - El modelo permite solapar vigencias, pero impide cotizar si no hay precio único positivo. No incorpora edición destructiva de vigencias ni cancelación/expiración inexistentes. Los movimientos son locales y no se prueban reintentos HTTP, idempotencia real ni concurrencia.
 - La interfaz de imágenes incluye validación de tipo/tamaño y decodificación; no se ejecutó una batería de pruebas de archivos. Esta demo no cubre todas las variantes de CRUD, validaciones y errores del backend original. No es certificación de producción.

@@ -368,6 +368,13 @@ button.term-info:is(:focus-visible,[aria-describedby]), button.term-info:hover:n
   align-items: end; padding: 16px 20px; background: white; border: 1px solid var(--line); border-radius: 12px;
 }
 .variant-context > small { grid-column: 1/-1; }
+.variant-tools { grid-column: 1/-1; border-top: 1px solid var(--line); padding-top: 10px; justify-content: flex-start; }
+.variant-tools img { display:block; width:76px; height:52px; object-fit:contain; border:1px solid var(--line); border-radius:6px; }
+.plate { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr)); align-items:center; gap:16px; background:#f5f6f8; padding:16px; border-radius:10px; overflow-wrap:anywhere; margin:12px 0; }
+.plate svg { width:100%; max-height:310px; display:block; background:white; border:1px solid var(--line); margin-bottom:8px; }
+.controls .checkline { padding:12px; border:1px solid var(--line); border-radius:8px; margin:8px 0; }
+.controls .checkline:has(:checked),.passed,.badge.passed { color:#116241; background:#e9f7ee; }
+.controls input { accent-color:#116241; }
 .variant-context:has([open]) { align-items: start; }
 .variant-context h2, .sku-code b { font-size: 14px; letter-spacing: 0; }
 .sku-code code { display: inline-block; font-size: 14px; line-height: 22px; padding: 10px 0; overflow-wrap: anywhere; max-width: 100%; }
