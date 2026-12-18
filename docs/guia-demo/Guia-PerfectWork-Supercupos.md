@@ -26,6 +26,7 @@ Prueba una venta de tarjetas, calcula la lona para tres pendones y sigue dos cup
 | Resolver dudas y conocer los límites | Preguntas frecuentes | 9 |
 | Planificar cupos y revisar la plancha | Producción | 10 |
 | Validar etapas y resolver casos | Producción → Abrir | 11 |
+| Ajustar tamaños y máquinas por etapa | Configuración del taller | 12 |
 
 > **Antes de empezar:** usa datos ficticios. Los cambios se guardan en este navegador y dirección web. Para seguir los ejemplos, cambia de perfil en la misma pestaña. Los importes están en pesos colombianos (COP).
 
@@ -281,7 +282,7 @@ Un **cupo** representa un diseño. Un **lote** agrupa varios diseños de la mism
 
 ## Preparar la variante
 
-Como propietario, busca `SC-MILLAR` en **Catálogo** y pulsa **Editar plancha**. Revisa las medidas de la pieza y el pliego, el margen, el sangrado y la separación. La vista compara dos orientaciones si permites el giro. Estos valores son ejemplos: ajústalos al papel y a la máquina del taller.
+Como propietario, busca `SC-MILLAR` en **Configuración del taller**. Revisa el tamaño y la máquina asignada (pág. 12). Pulsa **Editar plancha** para elegir el papel y el pliego. La vista compara dos orientaciones si permites el giro. Estos valores son ejemplos: ajústalos al papel y a la máquina del taller.
 
 Elige una materia prima almacenada por pliegos. Usa la **receta BOM** solo para los demás materiales por unidad. Comprueba que la variante tenga una ruta activa.
 
@@ -320,3 +321,27 @@ Repite la validación para **Preparar archivo**, **Imprimir** y **Control de cal
 Como propietario, comprueba el **Kardex** de papel y de producto terminado. Ambos movimientos incluyen el número del lote.
 
 > **Para ajustar los controles:** en Fabricación crea una nueva versión visual de la plantilla y escribe un control por línea en cada etapa. Revisa la actualización de la ruta y guarda. Los lotes ya iniciados mantienen sus controles originales.
+
+---
+
+# Tamaños y máquinas por etapa
+
+Entra como **Propietario global** y abre **Configuración del taller**. También puedes entrar desde una ficha con **Tamaño y máquinas**. Busca `SC-MILLAR`.
+
+## 1. Define qué vas a fabricar
+
+**Tamaño base** reúne ancho y alto finales en milímetros, sangrado por lado y piezas por unidad vendida. Las variantes heredan estos valores. Si un acabado se vende en otro formato, pulsa **Tamaño propio**. Para recuperar los valores del producto pulsa **Usar base**.
+
+![Tamaño base y asignación de máquinas](maquinas.png)
+
+## 2. Asigna cada equipo
+
+- En **Gestionar máquinas**, registra una **impresora** con su formato máximo de entrada, margen, separación, giro de las piezas y merma. Usa **Auxiliar** para equipos como una guillotina o una estación de preprensa.
+- En **Máquinas por etapa**, pulsa **Asignar** o **Cambiar**. Elige un equipo por nombre o deja la tarea en **Manual**. Solo una impresora calcula el papel por variante. Si no aparece la etapa, pulsa **Ver ruta** y revisa su activación en Fabricación.
+- En **Editar plancha**, selecciona la materia prima y las medidas reales del pliego. El pliego debe caber en la impresora y la pieza debe caber dentro de los márgenes.
+
+## 3. Comprueba el efecto de un cambio
+
+Con los valores de la página 10, cambia la merma de **Offset 01** del 3 % al 10 %. Para dos diseños, los 84 pliegos de tiraje requieren ahora 9 adicionales: **93 en total**. Prueba con referencias nuevas y restaura el 3 % al terminar.
+
+> La configuración de una máquina se comparte entre los SKU vinculados. Los lotes iniciados conservan la revisión anterior. Si una actualización de ruta retira una etapa asignada, revisa el aviso y vuelve a vincular su equipo antes de producir.
