@@ -34,12 +34,16 @@ pay(first);pay(other);
 assert.throws(()=>act(cash,'pos.deliver',{id:first}),/producción/);
 const id=act(op,'queue.start',{id:line});
 assert.throws(()=>act(op,'queue.start',{id:line}));
-assert.equal(stock('SC-PAPEL').physical,3000-s.jobs[0].plan.sheets);
+assert.equal(stock('SC-PAPEL').physical,3000);
 assert.throws(()=>act(op,'queue.start',{id:s.queues[0].id}),/ocupada/);
 function finish(id){
- for(let index=0;index<4;index++)act(op,'job.pass',{id,index,checks:[true,true],note:'Conforme'})
+ for(let index=0;index<4;index++){
+  if(index===2)act(op,'job.verify',{id,index,machine:'offset',materials:s.jobs.find(j=>j.id===id).inputs});
+  act(op,'job.pass',{id,index,checks:[true,true],note:'Conforme'})
+ }
 }
 finish(id);
+assert.equal(stock('SC-PAPEL').physical,3000-s.jobs[0].plan.sheets);
 assert.equal(stock(sku).reserved,2);
 assert.equal(stock(second).reserved,1);
 act(cash,'pos.deliver',{id:first});
@@ -65,9 +69,11 @@ assert.throws(()=>act(planner,'queue.remove',{id:pending}),/ventas/);
 act(planner,'queue.update',{id:pending,target:1,name:'Formato nuevo'});
 assert(s.queues.at(-1).ready);
 assert.throws(()=>act(planner,'queue.update',{id:pending,target:2,name:'Cambio'}),/llena/);
+act(owner,'stock.move',{...loc,sku:'SC-PAPEL',kind:'receipt',qty:1000,reason:'Reposición de papel'});
 assert.throws(()=>act(planner,'job.start',{sku,owner:'t1',loc:'l1',company:'sc',qty:1,refs:'manual'}),/cola/);
 const old=s.queues[1].id;
 s.balances.find(b=>b.sku==='SC-PAPEL').physical=0;
-assert.throws(()=>act(op,'queue.start',{id:old}),/insuficiente/);
+assert.throws(()=>act(op,'queue.start',{id:old}),/permiso/);
+assert.throws(()=>act(owner,'queue.start',{id:old}),/insuficiente/);
 assert.equal(s.queues[1].id,old);
 console.log('PASS colas por producto, variantes compatibles, división, turnos, consumos y entrega');

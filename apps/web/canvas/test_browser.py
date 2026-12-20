@@ -267,7 +267,7 @@ with sync_playwright() as p:
    assert page.evaluate('document.documentElement.scrollWidth<=window.innerWidth'),w
   login('planner');nav('workshop');click('job.new');fill('refs','PED-21-A\nPED-21-B')
   expect(page.locator('aside [data-id=settings]')).to_have_count(0)
-  expect(page.locator('dialog .plate')).to_contain_text('93 pliegos')
+  expect(page.locator('dialog .plate')).to_contain_text('1.100 pliegos')
   expect(page.locator('dialog .plate')).to_be_visible()
   for w in (320,390,768,1024,1440):
    page.set_viewport_size({'width':w,'height':900})
@@ -284,7 +284,16 @@ with sync_playwright() as p:
   for w in (320,390,768,1440):
    page.set_viewport_size({'width':w,'height':900})
    assert page.evaluate('document.documentElement.scrollWidth<=window.innerWidth'),w
+   if w==768:
+    click('job.verify')
+    for c in page.locator('dialog input[type=checkbox]').all():c.check()
+    submit()
    click('job.pass');fill('note','Conforme')
+   if w==320:
+    page.locator('dialog input[type=checkbox]').first.check()
+    page.locator('dialog [data-progress]').click()
+    click('job.pass')
+    expect(page.locator('dialog input[type=checkbox]').first).to_be_checked()
    expect(page.locator('dialog [type=submit]')).to_be_disabled()
    for c in page.locator('dialog input[type=checkbox]').all():c.check()
    submit()
@@ -296,10 +305,18 @@ with sync_playwright() as p:
   login('planner');nav('workshop');click('queue.add');fill('name','Turno QA');submit()
   expect(page.locator('.queue-list')).to_contain_text('Turno QA')
   login('u2','s2');nav('sale');click('cart.add','SC-MILLAR');click('cart.add','SC-MILLAR-B')
+  click('cart.design','SC-MILLAR');fill('designs',1);submit()
   click('pos.quote');click('pos.confirm')
   oid=state()['orders'][-1]['id']
-  click('posOrder',oid);expect(page.locator('dialog')).to_contain_text('Plancha llena');submit()
+  click('posOrder',oid);expect(page.locator('dialog')).to_contain_text('en diseño');submit()
   click('posOrder',oid);expect(page.locator('dialog [type=submit]')).to_have_text('Cerrar');submit()
+  login('press');nav('workshop')
+  expect(page.locator('[data-action="queue.open"]')).to_have_count(0)
+  expect(page.locator('[data-action="design.open"]')).to_have_count(0)
+  login('designer');nav('workshop')
+  click('design.open');fill('note','Arte final v1');submit()
+  click('design.open');fill('note','Cliente aprobó');page.locator('dialog [name=approved]').check();submit()
+  expect(page.locator('[data-action="queue.open"]')).to_have_count(0)
   login('press');nav('workshop')
   expect(page.locator('.queue-list')).to_contain_text('Lista para iniciar')
   expect(page.locator('[data-action="queue.add"]')).to_have_count(0)
@@ -309,7 +326,28 @@ with sync_playwright() as p:
   click('queue.open')
   expect(page.locator('main')).to_contain_text(oid)
   click('queue.start');submit()
-  for _ in range(4):
+  batch=state()['jobs'][-1]['id']
+  login('u0');nav('identity')
+  page.get_by_role('searchbox',name='Buscar en Cuentas').fill('Diseño')
+  click('stage.permissions','designer')
+  page.locator('dialog [data-stage-product=cup] input[value="w1:1:archivo"]').check()
+  submit()
+  nav('workshop');click('job.open',batch);click('job.assign','1')
+  page.locator('dialog [data-record=user] summary').click()
+  page.locator('dialog [data-fab-choice][data-id=designer]').click()
+  submit()
+  login('press');nav('workshop');click('job.open',batch)
+  expect(page.locator('main')).not_to_contain_text('Preparar archivo')
+  for step in range(4):
+   if step in (1,2):
+    expect(page.locator(f'[data-action="job.open"][data-id="{batch}"]')).to_have_count(0)
+    login('designer' if step==1 else 'press');nav('workshop');click('job.open',batch)
+    if step==1:expect(page.locator('main')).not_to_contain_text('Control de calidad')
+   if step==2:
+    click('job.verify')
+    expect(page.locator('dialog [type=submit]')).to_be_disabled()
+    for c in page.locator('dialog input[type=checkbox]').all():c.check()
+    submit()
    click('job.pass');fill('note','Validado')
    for c in page.locator('dialog input[type=checkbox]').all():c.check()
    submit()

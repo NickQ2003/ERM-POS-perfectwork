@@ -8,6 +8,21 @@ const PerfectWorkModel=(()=>{
  const seed=()=>({seq:100,companies:[{id:'pw',name:'PerfectWork',kind:'Minorista'},{id:'sc',name:'Supercupos',kind:'Mayorista'}],owners:[{id:'t1',name:'Titular de ejemplo'}],locations:[{id:'l1',name:'Almacén central'},{id:'l2',name:'Almacén auxiliar'}],sites:[{id:'s1',name:'Sede PerfectWork',company:'pw',owner:'t1',loc:'l1',active:true},{id:'s2',name:'Sede Supercupos',company:'sc',owner:'t1',loc:'l1',active:true}],roles:[{id:'r1',name:'Lectura de caja PW',grants:[{perm:'cash:read',company:'pw'}]},{id:'r2',name:'Lectura de identidad',grants:[{perm:'users:read',company:'*'},{perm:'roles:read',company:'*'}]},{id:'r3',name:'Operación POS',grants:[]}],users:[{id:'u0',name:'Administración global',email:'owner@demo.local',owner:true,active:true,roles:[]},{id:'u1',name:'Andrea · Caja',email:'andrea@demo.local',active:true,roles:['r3']},{id:'u2',name:'Mateo · Supervisor',email:'mateo@demo.local',active:true,roles:['r3']},{id:'u3',name:'Laura · Finanzas',email:'laura@demo.local',active:true,roles:['r1']},{id:'u4',name:'Camila · Identidad',email:'camila@demo.local',active:true,roles:['r2']}],assignments:[{user:'u1',site:'s1',profile:'cajero'},{user:'u2',site:'s1',profile:'supervisor'},{user:'u2',site:'s2',profile:'cajero'},{user:'u0',site:'s2',profile:'supervisor'}],categories:[{id:'c1',name:'Impresión comercial',active:true},{id:'c2',name:'Gran formato',active:true},{id:'c3',name:'Materiales',active:true}],attributes:[{id:'a1',name:'Acabado',active:true}],products:[{id:'p1',name:'Tarjetas de presentación',type:'sellable',desc:'Pack de 100 tarjetas de presentación.',active:true,categoryIds:['c1'],images:[],variants:[{sku:'DEMO-TAR-001',name:'Mate · 100 unidades',active:true},{sku:'DEMO-TAR-002',name:'Brillante · 100 unidades',active:true}]},{id:'p2',name:'Pendón publicitario',type:'sellable',desc:'Impresión de gran formato bajo pedido.',active:true,categoryIds:['c2'],images:[],variants:[{sku:'DEMO-PEN-001',name:'80 × 120 cm',active:true}]},{id:'p3',name:'Lona para impresión',type:'raw_material',desc:'Insumo por metro.',active:true,categoryIds:['c3'],images:[],variants:[{sku:'DEMO-LONA-MP',name:'Lona estándar',active:true}]},{id:'p4',name:'Stickers adhesivos',type:'sellable',desc:'Pack de 50 unidades.',active:true,categoryIds:['c1'],images:[],variants:[{sku:'DEMO-STK-001',name:'Troquel estándar',active:true}]}],offers:[],balances:[{owner:'t1',loc:'l1',sku:'DEMO-TAR-001',physical:100},{owner:'t1',loc:'l1',sku:'DEMO-TAR-002',physical:35},{owner:'t1',loc:'l1',sku:'DEMO-PEN-001',physical:0},{owner:'t1',loc:'l1',sku:'DEMO-LONA-MP',physical:45},{owner:'t1',loc:'l1',sku:'DEMO-STK-001',physical:8},{owner:'t1',loc:'l2',sku:'DEMO-TAR-001',physical:20}],reservations:[],moves:[],customers:[{id:'cl1',name:'Estudio creativo demo',active:true},{id:'cl2',name:'Comercializadora demo',active:true}],orders:[{id:'BOR-0001',company:'pw',channel:'perfectwork_web',site:null,customer:'cl1',status:'draft',items:[{sku:'DEMO-TAR-001',qty:2}],created:now()},{id:'BOR-0002',company:'sc',channel:'pos',site:null,customer:null,status:'draft',items:[{sku:'DEMO-PEN-001',qty:1}],created:now()}],adminCash:[],posCash:[],templates:[{id:'w1',name:'Preparación',versions:[{n:1,steps:[{key:'arte',name:'Revisar arte',enabled:true},{key:'archivo',name:'Preparar archivo',enabled:true}],links:[['arte','archivo']]}]},{id:'w2',name:'Impresión',versions:[{n:1,steps:[{key:'imp',name:'Imprimir',enabled:true},{key:'cal',name:'Control de calidad',enabled:true}],links:[['imp','cal']]}]}],routes:[{product:'p2',sku:null,versions:[{n:1,processes:[{template:'w1',version:1,enabled:true,overrides:{}},{template:'w2',version:1,enabled:true,overrides:{}}]}]}],boms:[{sku:'DEMO-PEN-001',versions:[{n:1,components:[{sku:'DEMO-LONA-MP',qty:1.1,unit:'m'}]}]}],audit:[]});
  function initial(){let s=seed();for(let p of s.products.filter(p=>p.type==='sellable'))for(let v of p.variants)for(let c of s.companies)for(let ch of [c.id==='pw'?'perfectwork_web':'supercupos_web','pos']){let base={'DEMO-TAR-001':12500,'DEMO-TAR-002':15000,'DEMO-PEN-001':75000,'DEMO-STK-001':18000}[v.sku];s.offers.push({sku:v.sku,company:c.id,channel:ch,published:true,prices:[{id:'seed-'+v.sku+c.id+ch,amount:base*(c.id==='sc'?80:100),from:'2020-01-01T00:00:00.000Z',to:null}]})}return upgrade(s)}
  function upgrade(s){
+  upgradeQueues(s);
+  if(s.designs)return s;
+  s.designs=[];
+  const press=s.users.find(u=>u.id==='press');
+  if(press)press.stageAccess={cup:['w1:1:arte','w1:1:archivo','w2:1:imp','w2:1:cal']};
+  if(!s.users.some(u=>u.email==='diseno@demo.local')){
+   s.users.push({id:'designer',name:'Diseño · Taller',email:'diseno@demo.local',active:true,roles:['press'],stageAccess:{cup:['design','approve']}})
+  }
+  for(const j of s.jobs){
+   j.product=variant(s,j.sku).product.id;
+   j.consumed=true
+  }
+  return s
+ }
+ function upgradeQueues(s){
   if(s.queues)return s;
   upgradeMachines(s);
   s.queues=[];
@@ -58,7 +73,7 @@ const PerfectWorkModel=(()=>{
  const permit=(a,p,company)=>a.owner||(!a.site&&a.grants.some(g=>g.perm===p&&(g.company==='*'||g.company===company)));
  const permissions=[
   {perm:'job:start',module:'workshop',title:'Planificar producción',group:'Taller · escritura',summary:'Programar planchas, ajustar cupos e iniciar trabajos manuales de cualquier empresa.'},
-  {perm:'job:pass',module:'workshop',title:'Validar producción',group:'Taller · escritura',summary:'Iniciar planchas llenas y descontar materiales, validar etapas, gestionar casos y recibir producción de cualquier empresa.'},
+  {perm:'job:pass',module:'workshop',title:'Validar producción',group:'Taller · escritura',summary:'Trabajar solo en las etapas asignadas a la cuenta. Configura sus permisos en Usuarios → Etapas.'},
   {perm:'catalog:read',module:'catalog',title:'Catálogo',group:'Comercial',summary:'Productos, variantes, códigos SKU y estado. No incluye precios.'},
   {perm:'customers:read',module:'customers',title:'Clientes',group:'Comercial',summary:'Nombres y estado de los clientes del directorio compartido.'},
   {perm:'orders:read',module:'orders',title:'Pedidos administrativos',group:'Pedidos y caja',summary:'Número, canal y cantidad de líneas de los borradores de consola.',scoped:true},
@@ -88,7 +103,40 @@ const PerfectWorkModel=(()=>{
  function reserve(s,k,qty,ref,origin){check(balance(s,k).available>=qty,'Stock disponible insuficiente.');check(!s.reservations.some(r=>r.owner===k.owner&&r.ref===ref),'Referencia de reserva duplicada.');let r={id:uid(s,'RES'),...k,qty,ref,origin,status:'active',date:now()};s.reservations.push(r);return r}
  const openCash=(s,site)=>s.posCash.find(c=>c.site===site&&c.open);
  const order=(s,a,id)=>{let o=get(s.orders,id);if(a.site)check(o.site===a.site.id,'Pedido fuera de tu sede.');else admin(a);return o};
- function lines(s,items,c,ch){check(Array.isArray(items)&&items.length,'Agrega al menos una línea.');let seen=new Set();return items.map(i=>{eligible(s,i.sku,c,ch);check(!seen.has(i.sku),'No repitas un SKU en el pedido.');seen.add(i.sku);return {sku:i.sku,qty:num(i.qty,6,true)}})}
+ function lines(s,items,c,ch){
+  check(Array.isArray(items)&&items.length,'Agrega al menos una línea.');
+  const seen=new Set();
+  return items.map(i=>{
+   const v=eligible(s,i.sku,c,ch);
+   check(!seen.has(i.sku),'No repitas un SKU en el pedido.');seen.add(i.sku);
+   const qty=num(i.qty,6,true),designs=num(i.designs||0,0);
+   check(designs>=0&&designs<=qty&&(!designs||v.product.flow),'Revisa cuántos cupos necesitan diseño.');
+   return {sku:i.sku,qty,...(designs?{designs}:{})}
+  })
+ }
+ function assigned(a,product,key){
+  return a.owner||!!(key&&permit(a,'job:pass')&&a.u.stageAccess?.[product]?.includes(key))
+ }
+ function stageOptions(s,product){
+  const p=get(s.products,product);
+  const options=new Map([['design','Diseñar'],['approve','Registrar aprobación del cliente']]);
+  const add=steps=>steps.forEach(t=>{
+   if(t.key)options.set(t.key,`${t.process} v${t.version} · ${t.name}`)
+  });
+  for(const v of p.variants)add(stages(s,{...v,product:p}));
+  for(const line of s.queues)if(line.product===product)add(line.profile.steps);
+  for(const j of s.jobs)if(j.product===product)add(j.steps);
+  return [...options]
+ }
+ function canStep(a,j,step){
+  return assigned(a,j.product,step?.key)&&(!step?.user||step.user===a.u.id||a.owner)
+ }
+ function responsible(s,product,key){
+  return s.users.filter(u=>u.active&&!u.owner&&assigned(actor(s,{user:u.id}),product,key))
+ }
+ function needsVerification(j){
+  return !j.consumed&&j.index===j.consumeAt
+ }
  function quote(s,a,id){
   pos(a);
   const o=order(s,a,id);
@@ -108,6 +156,39 @@ const PerfectWorkModel=(()=>{
  function route(s,product,sku){let own=s.routes.find(r=>r.product===product&&r.sku===sku),base=s.routes.find(r=>r.product===product&&!r.sku);return {record:own||base||null,inherited:!!sku&&!own&&!!base}}
  function apply(old,session,action,d={}){let s=clone(old),a=actor(s,session),result=null; const item=()=>get(s.products,d.product);const o=()=>order(s,a,d.id); const k=()=>scope(s,d);const assertDraft=x=>check(x.status==='draft','El pedido confirmado no se puede editar.');const ensureActive=v=>check(v.active,'Registro dado de baja.');
  switch(action){
+ case 'stage.permissions':{
+  admin(a);
+  const user=get(s.users,d.user);
+  check(user.active&&!user.owner&&permit(actor(s,{user:user.id}),'job:pass'),'Selecciona una cuenta de producción.');
+  for(const {product,keys} of d.changes||[d]){
+   const options=stageOptions(s,product);
+   check(Array.isArray(keys)&&keys.every(k=>options.some(([key])=>key===k)),'Etapa inválida.');
+   (user.stageAccess??={})[product]=[...new Set(keys)]
+  }
+  break
+ }
+ case 'job.assign':{
+  admin(a);
+  const j=get(s.jobs,d.id),step=j.steps[d.index];
+  check(step&&d.index>=j.index,'Etapa ya terminada.');
+  check(!d.user||responsible(s,j.product,step.key).some(u=>u.id===d.user),'El usuario no tiene permiso para esta etapa.');
+  step.user=d.user||null;
+  j.events.push({actor:a.u.id,date:now(),index:d.index,label:'Asignación',note:d.user?get(s.users,d.user).name:'Equipo autorizado'});
+  break
+ }
+ case 'design.submit':case 'design.return':case 'design.approve':{
+  const task=get(s.designs,d.id),submit=action==='design.submit';
+  check(assigned(a,task.product,submit?'design':'approve'),'Sin permiso para esta etapa de diseño.');
+  check(task.status===(submit?'design':'approve'),'El diseño ya cambió de etapa.');
+  task.events.push({action,actor:a.u.id,date:now(),note:text(d.note,'Describe el arte, los cambios o la aprobación del cliente.')});
+  task.status=submit?'approve':action==='design.return'?'design':'done';
+  if(task.status==='done'){
+   const line=get(s.queues,task.line);
+   line.slots[task.position].approved=true;
+   markReady(s,line)
+  }
+  break
+ }
  case 'flow.save':{
   admin(a);
   const p=item();
@@ -136,7 +217,7 @@ const PerfectWorkModel=(()=>{
     s.queues=s.queues.filter(x=>x!==line)
    }
    else{
-    check(!line.ready,'La plancha ya está llena.');
+   check(!line.ready,'La plancha ya está llena.');
     line.target=slotCount(d.target,line.capacity);
     check(line.target>=line.slots.length,'Ya hay más cupos vendidos que el nuevo límite.');
     line.name=text(d.name)
@@ -148,6 +229,7 @@ const PerfectWorkModel=(()=>{
  case 'queue.start':{
   check(permit(a,'job:pass'),'Sin permiso para iniciar planchas.');
   const line=get(s.queues,d.id,'Esta plancha ya salió de la cola.');
+  check(assigned(a,line.product,line.profile.steps[0].key),'Sin permiso para la primera etapa.');
   const reason=waitReason(s,line);
   check(!reason,reason);
   const job=queuedJob(s,line);
@@ -234,10 +316,29 @@ const PerfectWorkModel=(()=>{
   result=startJob(s,a,job,d.note);
   break
  }
- case 'job.pass':case 'job.issue':case 'job.resolve':{
+ case 'job.verify':case 'job.check':case 'job.pass':case 'job.issue':case 'job.resolve':{
   check(permit(a,'job:pass'),'Sin permiso para validar etapas.');
   const j=get(s.jobs,d.id),step=j.steps[j.index];
   check(step&&j.index===d.index,'La etapa ya cambió o el lote terminó.');
+  check(canStep(a,j,step),'Sin permiso para esta etapa.');
+  if(action==='job.verify'){
+   check(!j.issue&&needsVerification(j),'La verificación no está disponible.');
+   check((d.machine||null)===(step.machine?.id||null),'Verifica la máquina asignada.');
+   check(Array.isArray(d.materials)&&d.materials.length===j.inputs.length&&j.inputs.every((c,i)=>{
+    const actual=d.materials[i];
+    return actual?.sku===c.sku&&actual.qty===c.qty&&actual.unit===c.unit
+   }),'Verifica cada material y su cantidad.');
+   consume(s,a,j);
+   j.events.push({actor:a.u.id,date:now(),index:j.index,label:'Verificación y consumo',note:[step.machine?.name||'Manual',...j.inputs.map(c=>`${c.sku}: ${c.qty} ${c.unit}`)].join(' · ')});
+   break
+  }
+  if(action==='job.check'){
+   check(!j.issue&&!needsVerification(j),'Resuelve el caso y verifica los insumos antes de continuar.');
+   step.checks=step.controls.map((_,i)=>d.checks?.[i]===true);
+   step.note=String(d.note||'').trim();
+   j.events.push({actor:a.u.id,date:now(),index:j.index,label:'Avance guardado',note:step.checks.filter(Boolean).length+'/'+step.controls.length+' · '+step.note,checks:step.checks});
+   break
+  }
   const event={actor:a.u.id,date:now(),index:j.index,note:text(d.note,'Describe el resultado o el caso.')};
   if(action==='job.resolve'){
    check(j.issue,'No hay caso abierto.');
@@ -249,6 +350,7 @@ const PerfectWorkModel=(()=>{
     event.label='Caso abierto';
     j.issue=event.note
    }else{
+    check(!needsVerification(j),'Verifica máquina y materiales antes de aprobar.');
     check(step.controls.every((_,i)=>d.checks?.[i]===true),'Completa todos los controles.');
     event.label='Etapa aprobada';
     step.approval={...event,checks:step.controls.map(()=>true)};
@@ -436,7 +538,7 @@ const PerfectWorkModel=(()=>{
  }
  function layoutFor(s,v,sheet=v.layout){
   const machine=printingMachine(s,v),size=v.size||v.product.size;
-  const layout={...sheet,...size};
+  const layout={...sheet,...size,single:!!v.product.flow};
   if(machine){
    check(Number(sheet.sheetW)<=machine.maxW&&Number(sheet.sheetH)<=machine.maxH,`${v.sku}: el pliego supera el formato de ${machine.name} (${machine.maxW} × ${machine.maxH} mm).`);
    for(const k of ['margin','gap','rotate','extra'])layout[k]=machine[k]
@@ -446,7 +548,7 @@ const PerfectWorkModel=(()=>{
  function validatePlate(s,v){
   impose(layoutFor(s,v),1)
  }
- function impose(d,count,qty=1){
+ function impose(d,count,qty=1,single=d.single){
   const layout={rotate:!!d.rotate,pieces:num(d.pieces,0,true)};
   for(const key of ['width','height','sheetW','sheetH','margin','bleed','gap','extra']){
    layout[key]=measure(d,key)
@@ -460,7 +562,7 @@ const PerfectWorkModel=(()=>{
   const normal=grid(false),turned=grid(true),best=layout.rotate&&turned.capacity>normal.capacity?turned:normal;
   check(best.capacity,'La pieza no cabe en el área útil.');
   check(count>0&&count<=best.capacity,'Hay más cupos que posiciones. Divide el lote.');
-  const repeats=Math.floor(best.capacity/count),runs=Math.ceil(pieces*qty/repeats);
+  const repeats=single?1:Math.floor(best.capacity/count),runs=Math.ceil(pieces*qty/repeats);
   const sheets=runs+Math.ceil(runs*Math.round(extra*100)/10000);
   check(Number.isSafeInteger(pieces*qty*count)&&sheets<=1e8,'Tiraje demasiado grande.');
   const waste=100*(1-width*height*pieces*qty*count/(sheetW*sheetH*sheets));
@@ -516,11 +618,11 @@ const PerfectWorkModel=(()=>{
   return line
  }
  function markReady(s,line){
-  if(line.slots.length===line.target){line.ready=++s.seq;line.filled=now()}
+  if(!line.ready&&line.slots.length===line.target&&!line.slots.some(x=>x.design&&!x.approved)){line.ready=++s.seq;line.filled=now()}
  }
  function enqueue(s,a,order,item){
   const spec=flowProfile(s,item.sku),site=a.site,signature=JSON.stringify(spec.profile);
-  const lines=s.queues.filter(l=>!l.ready&&l.company===site.company&&l.origin.owner===site.owner&&l.origin.loc===site.loc&&JSON.stringify(l.profile)===signature);
+  const lines=s.queues.filter(l=>l.slots.length<l.target&&l.company===site.company&&l.origin.owner===site.owner&&l.origin.loc===site.loc&&JSON.stringify(l.profile)===signature);
   item.reservations=[];item.lines=[];
   let index=0,remaining=item.qty;
   while(remaining){
@@ -528,13 +630,19 @@ const PerfectWorkModel=(()=>{
    const count=Math.min(remaining,line.target-line.slots.length);
    item.lines.push({id:line.id,qty:count});
    for(let i=0;i<count;i++){
-    line.slots.push({order:order.id,sku:item.sku,unit:item.qty-remaining+i+1,bomVersion:spec.bom?.n,routeVersion:spec.routeVersion,layoutVersion:spec.layoutVersion})
+    const slot={order:order.id,sku:item.sku,unit:item.qty-remaining+i+1,bomVersion:spec.bom?.n,routeVersion:spec.routeVersion,layoutVersion:spec.layoutVersion};
+    if(slot.unit<=item.designs){
+     slot.design=uid(s,'ART');
+     s.designs.push({id:slot.design,line:line.id,position:line.slots.length,product:line.product,company:line.company,order:order.id,sku:item.sku,unit:slot.unit,status:'design',events:[]})
+    }
+    line.slots.push(slot)
    }
    remaining-=count;
    markReady(s,line)
   }
  }
  function waitReason(s,line){
+  if(line.slots.some(x=>x.design&&!x.approved))return 'Falta la aprobación de diseño.';
   if(!line.ready||line.slots.length!==line.target)return 'Falta llenar la plancha.';
   const machine=line.profile.machine;
   const busy=s.jobs.find(j=>j.index<j.steps.length&&j.steps.some(step=>step.machine?.id===machine));
@@ -545,7 +653,7 @@ const PerfectWorkModel=(()=>{
  }
  function queuedJob(s,line){
   const {profile,slots,target,origin,company}=line;
-  const plan=impose(profile.layout,target),inputs=[{sku:profile.material,qty:plan.sheets,unit:'pliegos'}];
+  const plan=impose(profile.layout,target,1,true),inputs=[{sku:profile.material,qty:plan.sheets,unit:'pliegos'}];
   const refs=[],outputs=[];
   for(const slot of slots){
    const {order,sku,unit,bomVersion}=slot;
@@ -571,15 +679,21 @@ const PerfectWorkModel=(()=>{
    check(!s.jobs.some(j=>j.index<j.steps.length&&j.steps.some(step=>step.machine?.id===press.id)),'Máquina ocupada.')
   }
   job.id=uid(s,'OP');
+  job.product=variant(s,job.sku).product.id;
+  job.consumeAt=Math.max(0,job.steps.findIndex(t=>t.machine?.kind==='print'));
+  for(const c of job.inputs)check(balance(s,{...job.origin,sku:c.sku}).available>=c.qty,'Stock disponible insuficiente: '+c.sku);
+  job.events=[{actor:a.u.id,date:now(),label:'Inicio del lote',note:note||''}];
+  s.jobs.push(job);
+  return job.id
+ }
+ function consume(s,a,job){
   for(const c of job.inputs){
    const raw=variant(s,c.sku),k={...job.origin,sku:c.sku};
    check(raw.active&&raw.product.active,'Insumo inactivo: '+c.sku);
    check(balance(s,k).available>=c.qty,'Stock disponible insuficiente: '+c.sku+' · requiere '+c.qty+' '+c.unit);
    move(s,k,-c.qty,job.id+' · Consumo',a)
   }
-  job.events=[{actor:a.u.id,date:now(),label:'Inicio y consumo',note:note||''}];
-  s.jobs.push(job);
-  return job.id
+  job.consumed=true
  }
  function receiveJob(s,a,j){
   for(const o of j.outputs||[{sku:j.sku,qty:j.units}]){
@@ -605,7 +719,8 @@ const PerfectWorkModel=(()=>{
   check(!printingMachine(s,v)||v.layout,'Completa el papel y el pliego en Configuración del taller.');
   const bom=s.boms.find(b=>b.sku===v.sku)?.versions.at(-1);
   const inputs=(bom?.components||[]).map(c=>({...c,qty:num(q(c.qty*units),6,true)}));
-  const plan=v.layout?impose(layoutFor(s,v),refs.length,qty):null;
+  const plan=v.layout?impose(layoutFor(s,v),v.product.flow?units:refs.length,v.product.flow?1:qty):null;
+  const positions=plan&&v.product.flow&&qty>1?refs.flatMap(ref=>Array.from({length:qty},(_,i)=>ref+' · '+(i+1))):undefined;
   if(plan){
    check(!inputs.some(c=>c.sku===v.layout.material),'El papel ya está en la receta. Evita duplicar su consumo.');
    inputs.unshift({sku:v.layout.material,qty:plan.sheets,unit:'pliegos'})
@@ -616,8 +731,8 @@ const PerfectWorkModel=(()=>{
    check(raw.active&&raw.product.active,'Insumo inactivo: '+c.sku);
    check(balance(s,{...origin,sku:c.sku}).available>=c.qty,'Stock disponible insuficiente: '+c.sku+' · requiere '+c.qty+' '+c.unit)
   }
-  return {sku:v.sku,size:v.size||v.product.size,company:d.company,refs,qty,units,origin,inputs,steps,index:0,plan,layoutVersion:v.layout?.n,routeVersion:routeVersion.n,bomVersion:bom?.n}
+  return {sku:v.sku,size:v.size||v.product.size,company:d.company,refs,positions,qty,units,origin,inputs,steps,index:0,plan,layoutVersion:v.layout?.n,routeVersion:routeVersion.n,bomVersion:bom?.n}
  }
- return {initial,upgrade,flowProfile,queuedJob,waitReason,prepare,impose,stages,printingMachine,layoutFor,actor,permit,visible,permissions,access,apply,quote,balance,variant,variants,offer,currentPrices,price,route,clone,openCash,num,cents,amount,stageLinks,withProcessVersion};
+ return {initial,upgrade,assigned,stageOptions,canStep,responsible,needsVerification,flowProfile,queuedJob,waitReason,prepare,impose,stages,printingMachine,layoutFor,actor,permit,visible,permissions,access,apply,quote,balance,variant,variants,offer,currentPrices,price,route,clone,openCash,num,cents,amount,stageLinks,withProcessVersion};
 })();
 if(typeof module!=='undefined')module.exports=PerfectWorkModel;
