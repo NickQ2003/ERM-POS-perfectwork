@@ -28,6 +28,7 @@ Prueba una venta de tarjetas, calcula la lona para tres pendones y sigue dos cup
 | Validar etapas y resolver casos | Producción → Abrir | 11 |
 | Ajustar tamaños y máquinas por etapa | Configuración del taller | 12 |
 | Pasar ventas a la cola automáticamente | Producción → Colas por producto | 13 |
+| Asignar etapas y aprobar diseños | Usuarios y roles → Usuarios → Etapas | 14 |
 
 > **Antes de empezar:** usa datos ficticios. Los cambios se guardan en este navegador y dirección web. Para seguir los ejemplos, cambia de perfil en la misma pestaña. Los importes están en pesos colombianos (COP).
 
@@ -47,7 +48,8 @@ Prueba una venta de tarjetas, calcula la lona para tres pendones y sigue dos cup
 | Laura · Lectura de caja PW | Consultar la caja administrativa de PerfectWork sin abrirla ni cerrarla. |
 | Camila · Lectura de identidad | Consultar cuentas y roles sin modificarlos. |
 | Planificación de producción | Programar planchas, ajustar cupos e iniciar trabajos manuales. |
-| Operario de producción | Iniciar planchas llenas, validar etapas, resolver casos y recibir el producto terminado. |
+| Operario de producción | Iniciar planchas llenas, verificar materiales y validar las etapas asignadas. |
+| Diseño · Taller | Preparar el arte y registrar la aprobación del cliente. |
 
 ## Cómo se relacionan las empresas y el inventario
 
@@ -188,7 +190,7 @@ Pulsa **+ Versión BOM**. Busca cada insumo por nombre o SKU, indica la cantidad
 | Eliminar de la biblioteca | Retira la plantilla para usos nuevos. Las rutas que ya la utilizaban conservan su versión. |
 | Sellar una receta | Guarda una lista de materiales por unidad. Cambiar la cantidad a fabricar solo recalcula el resultado. |
 
-> **Calcular no descuenta.** Para fabricar, abre **Producción → Nueva producción**. El sistema revisa el disponible y descuenta los insumos al iniciar el lote.
+> **Calcular no descuenta.** Al iniciar, el sistema revisa el disponible. El descuento se realiza en **Verificar insumos**, en impresión o en la primera etapa si no hay impresora.
 
 ---
 
@@ -238,7 +240,7 @@ Un **rol** reúne consultas o acciones de producción. Una **asignación POS** a
 | Global | Catálogo, Clientes, Inventario y Fabricación | Permiten consultar los datos compartidos del módulo elegido. Catálogo no incluye precios. |
 | Global | Empresas y sedes, Usuarios, Roles y Auditoría | Cada permiso se elige por separado. Consultar usuarios no concede la consulta de roles. |
 
-**Editar** cambia el acceso de todas las cuentas con ese rol. **Duplicar** crea una copia independiente. En **Taller · escritura** puedes autorizar **Planificar producción** o **Validar producción** por separado. Ambos permisos son globales y permiten movimientos de inventario asociados al lote.
+**Editar** cambia el acceso de todas las cuentas con ese rol. **Duplicar** crea una copia independiente. **Planificar producción** da vista general del taller. **Validar producción** requiere asignar las etapas de cada cuenta (pág. 14).
 
 ## Para que una persona pueda vender
 
@@ -295,9 +297,9 @@ Elige una materia prima almacenada por pliegos. Usa la **receta BOM** solo para 
 
 ![Dos diseños sobre el mismo pliego](plancha.png)
 
-En el pliego de ejemplo caben 25 posiciones. Con 12 por diseño hacen falta **84 pliegos** para alcanzar 1.000 copias por diseño. El 3 % adicional se redondea a 3 pliegos. El área no entregada incluye recortes, excedentes y merma.
+Cada millar ocupa una posición. Con dos cupos se usan dos de las 25 posiciones. El ejemplo manual deja 23 libres para mostrar el costo de imprimir sin completar la plancha. En la cola automática el operario espera a que se llenen los cupos configurados.
 
-4. Pulsa **Iniciar y descontar**. Se descuentan **87 pliegos** de `SC-PAPEL`. Anota el número de lote. Si falta material disponible, revisa el almacén y las reservas.
+4. Pulsa **Iniciar lote** y anota su número. El consumo previsto es de **1.030 pliegos**: 1.000 de tiraje y 30 de merma. Se descuentan al verificar los insumos de impresión.
 
 ---
 
@@ -311,13 +313,13 @@ Cambia al perfil **Operario de producción** en la misma pestaña. Abre **Produc
 
 1. En **Revisar arte**, pulsa **Abrir caso** y describe el problema, por ejemplo: «El archivo B no tiene sangrado». El lote queda bloqueado.
 2. Cuando recibas el archivo correcto, pulsa **Resolver caso** y registra la solución. El historial conserva ambas acciones. Resolver el caso no aprueba la etapa.
-3. Pulsa **Validar etapa**, revisa cada control y escribe el resultado. Solo podrás aprobar cuando todos los controles estén en verde y hayas escrito la descripción.
+3. Pulsa **Validar etapa**. Usa **Guardar avance** para conservar los controles parciales y las notas. Para aprobar deben estar todos en verde y debes describir el resultado.
 
 ![Validación de arte con los controles completos](controles.png)
 
 ## Completar y comprobar el lote
 
-Repite la validación para **Preparar archivo**, **Imprimir** y **Control de calidad**. La última aprobación registra dos unidades de `SC-MILLAR` en el almacén del lote: una por diseño. El historial conserva fechas, responsables y observaciones.
+En **Imprimir**, pulsa **Verificar insumos** y comprueba la impresora, el papel, la cantidad y el almacén. **Verificar y descontar** registra el consumo una sola vez. Si algo no coincide, abre un caso. La aprobación de **Control de calidad** registra dos unidades terminadas.
 
 Como propietario, comprueba el **Kardex** de papel y de producto terminado. Ambos movimientos incluyen el número del lote.
 
@@ -343,7 +345,7 @@ Entra como **Propietario global** y abre **Configuración del taller**. También
 
 ## 3. Comprueba el efecto de un cambio
 
-Con los valores de la página 10, cambia la merma de **Offset 01** del 3 % al 10 %. Para dos diseños, los 84 pliegos de tiraje requieren ahora 9 adicionales: **93 en total**. Prueba con referencias nuevas y restaura el 3 % al terminar.
+Con los valores de la página 10, cambia la merma de **Offset 01** del 3 % al 10 %. Los 1.000 pliegos de tiraje requieren ahora 100 adicionales: **1.100 en total**. Restaura el 3 % al terminar.
 
 > La configuración de una máquina se comparte entre los SKU vinculados. Los lotes iniciados conservan la revisión anterior. Si una actualización de ruta retira una etapa asignada, revisa el aviso y vuelve a vincular su equipo antes de producir.
 
@@ -367,8 +369,33 @@ Como propietario, abre **Configuración del taller → Ventas a producción**. S
 
 ## 3. Produce y entrega
 
-En **Ver plancha**, comprueba los pedidos y pulsa **Iniciar producción**. Se descuentan los insumos. Por cada impresora pasa primero la plancha que se llenó primero. Termina sus controles para liberar la máquina. Planificación puede ajustar los cupos de la siguiente plancha al tiraje deseado, sin excluir ventas ya asignadas.
+En **Ver plancha**, comprueba los pedidos y pulsa **Iniciar producción**. Solo aparece si tienes la primera etapa y todos los diseños están aprobados. Al llegar a impresión, verifica los insumos para descontarlos. Planificación puede ajustar los cupos de la siguiente plancha sin excluir ventas ya asignadas.
 
 Al aprobar la última etapa, el sistema reserva cada variante para su pedido. En **Pedidos de sede → Confirmados → Ver pedido** puedes revisar cada plancha y recibir abonos. Para entregar debes completar todos los cupos y dejar el saldo en cero.
 
 > Usa la misma pestaña para cambiar de perfil. Solo se encolan ventas confirmadas en el POS de esta demo. Los borradores y las cotizaciones no ocupan cupos.
+
+---
+
+# Responsables y diseño por cupo
+
+## Autorizar a cada persona
+
+1. Como **Propietario global**, asigna a la cuenta un rol con **Validar producción**. Para una cuenta de operario no añadas el permiso de planificación, que da acceso a todas las colas y lotes.
+2. En **Usuarios y roles → Usuarios**, busca la cuenta, pulsa **Etapas** y abre el producto. Marca solo las tareas que le corresponden y guarda. Si cambias la versión de una plantilla, revisa las asignaciones.
+
+![Permisos del operario para tarjetas](responsables.png)
+
+3. Para limitar una etapa de un lote a una sola persona, abre **Producción → Abrir → Etapas → Asignar**. Elige una cuenta autorizada. Con **Equipo autorizado**, cualquier persona con permiso para esa etapa puede completarla.
+
+## Si el cliente no entrega el arte
+
+En la venta POS, pulsa **Cliente entrega arte** e indica cuántos cupos de esa variante necesitan diseño. Por ejemplo, si compras tres millares e indicas uno sin diseño, se crea una tarea para el primer cupo. Los demás se consideran entregados por el cliente.
+
+En **Producción → Diseño y aprobación**, abre el diseño, escribe la referencia del arte y envíalo a aprobación. La persona autorizada registra la confirmación recibida del cliente o solicita ajustes. La demo guarda la referencia y el historial; el cliente no firma desde la aplicación.
+
+## Pasar al siguiente responsable
+
+Una plancha llena espera hasta que todos sus diseños estén aprobados. El responsable de la primera etapa inicia el lote. Al aprobar, la tarea pasa a quien tenga la siguiente etapa. **Guardar avance** permite interrumpir una revisión y continuar después sin adelantar el lote.
+
+> En impresión, si la máquina o los materiales no coinciden con la ficha, no confirmes el consumo. Registra el problema en **Abrir caso**.

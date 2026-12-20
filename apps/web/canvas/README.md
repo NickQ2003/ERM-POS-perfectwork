@@ -57,7 +57,7 @@ En **Gestionar máquinas** registra impresoras y equipos auxiliares. Una impreso
 1. **Catálogo** permite crear la primera variante junto al producto. Cada SKU admite una imagen propia o hereda la principal. En **Configurar plancha**, elegir un SKU de materia prima contado en pliegos. La BOM adicional se expresa en unidades de inventario por unidad terminada, sin conversión automática.
 2. **Fabricación** define las etapas activas y sus controles (uno por línea). Las ramas activas se validan en serie, respetando las dependencias. Si son alternativas excluyentes, activar solo la deseada en la ruta.
 3. **Planificación de producción** → **Producción** → **Nueva producción**. Probar `SC-MILLAR`, dos referencias únicas en líneas separadas y una unidad por cupo. Cada referencia representa un diseño, sin enlace automático a POS. El ejemplo usa parámetros ilustrativos de máquina y papel. La cuadrícula uniforme compara dos orientaciones si se permite el giro. Por eje caben `floor((pliego − 2 × margen + separación) / (pieza + 2 × sangrado + separación))`. Cada diseño ocupa `floor(capacidad / cupos)` posiciones; el tiraje y luego los pliegos adicionales se redondean hacia arriba. El área no entregada incluye recortes, excedentes y merma.
-4. Iniciar fija el plan y descuenta los insumos disponibles. **Operario de producción** → abrir el lote, resolver cualquier caso y confirmar todos los controles con descripción. La última aprobación ingresa unidades terminadas. Revisar ambos movimientos por número de lote en Kardex.
+4. Iniciar fija el plan. En la etapa de impresión, **Verificar insumos** exige confirmar máquina y cada material antes del descuento único. Sin impresora, se verifica en la primera etapa. La última aprobación ingresa unidades terminadas. Revisar ambos movimientos por número de lote en Kardex.
 
 ### Ventas automáticas y colas
 
@@ -68,9 +68,18 @@ En **Configuración del taller → Ventas a producción**, activa el producto y 
 - **Operario → Producción → Ver plancha** permite iniciar la primera llena por impresora. La máquina queda ocupada hasta finalizar el lote. Se consumen pliegos una sola vez más los componentes BOM de cada unidad. Al terminar se reservan las salidas por pedido y SKU. La entrega exige todas las reservas y saldo cero.
 - **Nueva producción** sigue disponible para trabajos manuales externos a la cola. Las pruebas en perfiles distintos deben hacerse en una misma pestaña.
 
+### Trabajo por etapas
+
+- En **Usuarios y roles → Usuarios → Etapas**, el propietario habilita tareas por producto y versión para cuentas con **Validar producción**. Este permiso por sí solo no asigna tareas. En el detalle del lote, **Asignar** limita una etapa a una cuenta habilitada. Planificación conserva la vista general y el propietario administra todas las etapas.
+- En el POS, **Cliente entrega arte** permite indicar cuántos cupos necesitan diseño. Cada uno queda apartado en la plancha hasta registrar su aprobación. La cuenta de diseño del ejemplo puede presentar un arte, registrar cambios y documentar la aprobación del cliente. La demo conserva referencias de arte y observaciones, sin portal externo de aprobación.
+- En productos por cupos, un millar ocupa una posición, incluso si el límite comercial es menor que la capacidad física. Las posiciones no vendidas no se reutilizan para repetir un diseño. En trabajos sin cola se conserva el reparto de posiciones por diseño.
+- **Guardar avance** conserva controles parciales y notas. El siguiente responsable recibe el lote al aprobar todos los controles y cerrar los casos. Los lotes anteriores a esta actualización ya descontaron materiales al inicio y no repiten ese movimiento.
+
+![Verificación de impresora y pliegos en el taller](../../../docs/guia-demo/verificar.png)
+
 ## Pruebas ejecutadas
 
-- `node --test test_model.js test_workshop.js test_queues.js` — modelo, planchas, permisos, casos, colas y movimientos.
+- `node --test test_model.js test_workshop.js test_queues.js test_stages.js` — modelo, planchas, permisos, diseño, casos, colas y movimientos.
 - `python test_browser.py` y `python test_canvas.py` — recorridos con Playwright sobre el HTML generado.
 - El ZIP original incluye los registros `model-results.txt`, `browser-results.txt` y `canvas-results.txt`.
 - Para reproducir las pruebas de navegador se necesita Python, Playwright y Chromium. Ajuste `executable_path` de `test_browser.py` a la instalación local si no existe `/usr/bin/chromium`.
