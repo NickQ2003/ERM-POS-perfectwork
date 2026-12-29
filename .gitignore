@@ -4,6 +4,7 @@ CONTEXT/
 # Entornos y credenciales locales
 .env
 .env.*
+.render.env
 !.env.example
 .venv/
 __pycache__/
